@@ -21,7 +21,7 @@ use vine_plugin_api::{
     TaskCancelParams, TaskProgressParams, codes, method, parse_request_line, to_line,
 };
 
-use crate::{walker, Opts};
+use crate::{hash, walker, Opts};
 
 const PLUGIN_ID: &str = "vine.pulse";
 const CAPABILITIES: &[&str] = &["scan", "report", "cancel"];
@@ -175,34 +175,60 @@ fn handle_scan_start(
     let deep = params.deep.unwrap_or(false);
     let full = params.full.unwrap_or(false);
 
-    let path = PathBuf::from(&params.path);
-    if !path.exists() {
-        return invalid_params(id, format!("路径不存在: {}", params.path));
-    }
-
-    // 类型过滤：扩展名小写、不含点
-    let types: Vec<String> = params
-        .types
-        .iter()
-        .map(|t| t.trim().trim_start_matches('.').to_ascii_lowercase())
-        .filter(|t| !t.is_empty())
-        .collect();
-
-    let (files, errors) = walker::collect_files(&[path]);
-    for e in &errors {
-        eprintln!("[vine-pulse] 收集文件警告: {e}");
-    }
-    let files: Vec<(PathBuf, u64)> = if types.is_empty() {
-        files
-    } else {
-        files
-            .into_iter()
-            .filter(|(p, _)| {
-                p.extension()
-                    .map(|e| types.contains(&e.to_string_lossy().to_ascii_lowercase()))
-                    .unwrap_or(false)
+    // 扫描目标：哈希清单模式（对齐 CLI -m）优先，否则按 path 收集
+    let (files, manifest_index) = if let Some(m) = &params.manifest {
+        let manifest_path = PathBuf::from(m);
+        if !manifest_path.is_file() {
+            return invalid_params(id, format!("清单文件不存在: {m}"));
+        }
+        let entries = match hash::parse_manifest(&manifest_path) {
+            Ok(e) => e,
+            Err(e) => return invalid_params(id, format!("清单解析失败: {e}")),
+        };
+        if entries.is_empty() {
+            return invalid_params(id, "清单中没有记录");
+        }
+        // 保留清单中的全部记录：缺失/不可读文件在扫描阶段按结论上报
+        let files: Vec<(PathBuf, u64)> = entries
+            .iter()
+            .map(|e| {
+                let size = std::fs::metadata(&e.path).map(|m| m.len()).unwrap_or(0);
+                (e.path.clone(), size)
             })
-            .collect()
+            .collect();
+        let index = hash::index_manifest(&entries);
+        (files, Some(std::sync::Arc::new(index)))
+    } else {
+        let path = PathBuf::from(&params.path);
+        if !path.exists() {
+            return invalid_params(id, format!("路径不存在: {}", params.path));
+        }
+
+        // 类型过滤：扩展名小写、不含点
+        let types: Vec<String> = params
+            .types
+            .iter()
+            .map(|t| t.trim().trim_start_matches('.').to_ascii_lowercase())
+            .filter(|t| !t.is_empty())
+            .collect();
+
+        let (files, errors) = walker::collect_files(&[path]);
+        for e in &errors {
+            eprintln!("[vine-pulse] 收集文件警告: {e}");
+        }
+        let files: Vec<(PathBuf, u64)> = if types.is_empty() {
+            files
+        } else {
+            files
+                .into_iter()
+                .filter(|(p, _)| {
+                    p.extension()
+                        .map(|e| types.contains(&e.to_string_lossy().to_ascii_lowercase()))
+                        .unwrap_or(false)
+                })
+                .collect()
+        };
+        (files, None)
     };
 
     if files.is_empty() {
@@ -227,6 +253,8 @@ fn handle_scan_start(
         let opts = Opts {
             deep,
             full,
+            sidecar_hash: manifest_index.is_none(),
+            manifest_index,
             ..Default::default()
         };
         let start = std::time::Instant::now();

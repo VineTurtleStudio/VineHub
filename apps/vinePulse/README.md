@@ -75,6 +75,9 @@ vine-pulse [选项] <文件或目录>...
 - [x] **第四轮：降噪与行业对齐**（2026-10-15）：「未执行的检查」与「损坏」分离（对齐 BATON/存档行业惯例）——`FLAC_NO_MD5`/`FLAC_MD5_SKIPPED`/`FLAC_TOO_LARGE`/`LOW_ENTROPY` 均降为 Ok 级说明（详情仍可见，不再拖成未知/可疑）；FLAC MD5 取消 64 MiB 软阈值，≤512 MiB 一律全量解码金标准校验，>512 MiB 默认跳过、勾选「强制深度解码」(-d) 时改走**流式全量 MD5**（只读头部取 STREAMINFO，GB 级整轨不占内存）；新增 `REPEATED_FILL` 重复填充检测（无魔数文件 top-2 字节值占比 ≥90% → 可疑，补上低熵降级后的空档）
 - [x] **第五轮：全格式真验证**（2026-10-15）：消灭一切「大小跳过」类 Unknown——JPEG/GIF/BMP/WebP/TIFF/MP3 结构遍历全部改流式（`core::stream::ByteStream` + BufReader，内存恒定、不限文件大小），`JPEG_TOO_LARGE`/`IMAGE_TOO_LARGE`/`MP3_TOO_LARGE` 移除；zip 逐条 CRC、gzip 解压 CRC、SQLite quick_check 升级为**核心完整性校验**（`FULL_CHECK_LIMIT` ≤512 MiB 一律执行，超限只记 Ok 级说明，-d/调高阈值可强制，全程流式），`SEVENZ_HEADER_TOO_LARGE` 移除（超大后续头改流式 CRC32），gzip 解压输出上限 512 MiB → 8 GiB、超限降为 Ok 说明；`DECODE_SKIPPED`（ffmpeg/image 资源限制）降为 Ok 级；新增 8 个 513 MiB 稀疏大文件回归测试，测试 127 → 135
 - [x] **第六轮：全面检测模式与格式版图**（2026-10-15）：新增 `-F/--full` 全面检测模式（CLI/GUI/RPC 全接线，`Opts.full` 取消全部大小限制并启用内容级强化检查）；BMP RLE4/RLE8 压缩数据逐像素解码校验；新增 ELF/PE/Mach-O 二进制验证器（`verifiers/binary.rs`：头/程序头/节表结构遍历、入口与分节一致性）、HEIC/AVIF 容器（ftyp box 家族）、ICO/CUR 图标目录、TTF/OTF/WOFF/WOFF2 字体（表目录校验，`verifiers/font.rs`）、xz/bzip2/zstd/lz4 流级解压校验、ASF（WMA/WMV）容器；全面模式下 zip/tar 归档成员嵌套递归检测（仅一层、成员 ≤64 MiB，内层 finding 带成员名前缀）与 PDF FlateDecode 逐流解压校验（`/Length` 支持直接值与 `N G R` 间接引用、dict 窗口防误报、解压输出 512 MiB 炸弹上限）；测试 135 → 200 全绿
+- [x] **第七轮：误报修复**（2026-11-14）：MP3 尾部填充降噪（帧链末尾无更多帧时不再报 `MP3_BAD_FRAME` 损坏——≤64 KiB 降 `MP3_TAIL_PADDING` Ok 级说明、更大降 `MP3_TAIL_DATA` 可疑；中段 `MP3_GARBAGE` 仍损坏）；FLAC 跳过 ID3v2 前缀（`id3_tag_len` 定位 `fLaC` 签名，消灭带标签 FLAC 的 `FLAC_BAD_MAGIC` 假损坏，偏移改 base+4）；加密 ZIP 条目降为说明（双路识别：解压需密码报错 + 标志位 `encrypted()`，新 `ZIP_ENCRYPTED` Ok 级，不再误报 `ZIP_DECOMPRESS_FAILED`/`ZIP_BAD_ENTRY`）；新增 mp3_tailing_padding / zip_encrypted 回归测试
+- [x] **第八轮：大 FLAC 漏检修复**（2026-11-14）：>512 MiB 的 FLAC 不再跳过结构校验——新增 `verify_flac_streaming` 滑动窗口逐帧 CRC8/CRC16 流式遍历（内存有界 ~12 MiB，索引式窗口超半窗才压缩摊还 O(1)），消灭「大文件默认 Ok 跳过」导致的真实损坏漏检（536 MiB 损坏整轨此前报正常，现 `FLAC_TRUNCATED` 精确抓到）；删除死代码 `read_head_streaminfo_md5`，改写 2 个大文件跳过旧测试锁新行为
+- [x] **第九轮：OLE/CFB 验证器**（2026-11-19）：新增老版 Office / MSI 容器检测（`verifiers/ole.rs`，覆盖 `.doc/.xls/.ppt/.msi` 等 D0 CF 11 E0 系）——头部字段校验（主版本/扇区位移/字节序/Mini 截断线）、DIFAT（内嵌 109 项 + 链式扩展）与 FAT 扇区清单走查、目录流 FAT 链与目录项合法性（名字长度/对象类型/红黑标记/兄弟父子指针越界）、流链长度对账（≥ 截断线走 FAT、< 走 Mini-FAT，截断/成环/空闲标记均报损坏）；按扇区流式走查、FAT 扇区单缓存恒定内存；RPC `scan.start` 参数新增 `manifest`（哈希清单模式，对齐 CLI `-m`，hub 面板同步提供清单导入与 `-F` 全面检测开关）；测试 200 → 230+ 全绿
 
 ## 技术栈
 
@@ -161,14 +164,15 @@ trait Verifier {
 | 图片 | ICO/CUR | 目录项逐枚尺寸/偏移越界检查 |
 | 音视频 | MP4/MOV | box 树遍历、长度越界、stco/stsc 索引越界；有 ffprobe 时深度解码 |
 | 音视频 | WAV/AVI | RIFF 块遍历、fmt/data 一致性 |
-| 音视频 | MP3/FLAC/OGG | 帧链流式遍历（不限文件大小）、FLAC CRC16 帧校验、OGG 页 CRC；FLAC ≤512 MiB 一律全解码 + STREAMINFO MD5 金标准比对，更大的走 `-d` 流式全解码；symphonia 深度解码 |
+| 音视频 | MP3/FLAC/OGG | 帧链流式遍历（不限文件大小）、FLAC CRC16 帧校验、OGG 页 CRC；尾部填充降噪（末尾无更多帧 ≤64 KiB 记 `MP3_TAIL_PADDING` 说明）；FLAC 自动跳过 ID3v2 前缀，≤512 MiB 一律全解码 + STREAMINFO MD5 金标准比对，更大的滑动窗口逐帧 CRC 流式校验（内存有界），`-d` 时流式全解码 MD5；symphonia 深度解码 |
 | 音视频 | ASF (WMA/WMV) | 头对象/子对象遍历、GUID 与长度越界 |
 | 二进制 | ELF/PE/Mach-O | 头/程序头/节表结构遍历、入口与分节一致性、截断与越界 |
 | 字体 | TTF/OTF/WOFF/WOFF2 | 表目录偏移/长度越界、表数量与校验和 |
 | 文档 | PDF | header、xref/trailer、`%%EOF`、对象结构；`-F` 逐流 FlateDecode 解压校验 |
 | 文档 | DOCX/XLSX/PPTX/ODT | ZIP 中央目录 + 内部结构（mimetype、内容类型） |
+| 文档 | DOC/XLS/PPT（老版 Office）· MSI | CFB 容器：头字段、DIFAT/FAT 清单、目录链与目录项合法性、流链长度对账（截断/成环） |
 | 文档 | TXT/CSV 文本 | 编码有效性、非法字节序列 |
-| 压缩包 | ZIP | 逐条解压测试 CRC（≤512 MiB 必做，更大的记 Ok 说明）、中央目录完整性；`-F` 成员嵌套递归检测 |
+| 压缩包 | ZIP | 逐条解压测试 CRC（≤512 MiB 必做，更大的记 Ok 说明）、中央目录完整性；加密条目记 `ZIP_ENCRYPTED` Ok 级说明；`-F` 成员嵌套递归检测 |
 | 压缩包 | gzip | 解压 CRC32/ISIZE 校验（≤512 MiB 必做，输出上限 8 GiB，全程流式） |
 | 压缩包 | tar | 结构遍历、块对齐、结束标记；`-F` 成员嵌套递归检测 |
 | 压缩包 | xz/bzip2/zstd/lz4 | 流级解压校验（不限大小、流式） |
@@ -199,6 +203,9 @@ trait Verifier {
 8. [x] **第四轮：降噪与行业对齐**：「未执行 ≠ 损坏」降噪 + FLAC MD5 取消软阈值（GB 整轨 `-d` 流式全解码）+ REPEATED_FILL 重复填充检测（2026-10-15）
 9. [x] **第五轮：全格式真验证**：大小跳过类 Unknown 全部消灭（流式结构遍历）+ 核心校验 ≤512 MiB 必做 + DECODE_SKIPPED 降噪 + 135 测试（2026-10-15）
 10. [x] **第六轮：全面检测模式与格式版图**：`-F` 全面模式 + ELF/PE/Mach-O/HEIC/AVIF/ICO/字体/xz/bz2/zstd/lz4/ASF + 归档嵌套递归 + PDF 流解压 + 200 测试（2026-10-15）
+11. [x] **第七轮：误报修复**：MP3 尾部填充降噪 + FLAC 跳过 ID3v2 前缀 + 加密 ZIP 降为说明（2026-11-14）
+12. [x] **第八轮：大 FLAC 漏检修复**：>512 MiB FLAC 滑动窗口逐帧 CRC 流式校验（内存有界 ~12 MiB）（2026-11-14）
+13. [x] **第九轮：OLE/CFB 验证器**：老版 Office / MSI（`.doc/.xls/.ppt/.msi`）容器结构走查 + RPC 清单模式（2026-11-19）
 
 ## 测试策略
 

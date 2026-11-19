@@ -40,6 +40,8 @@ rfd = { workspace = true }
 [dev-dependencies]
 # 仅测试用：手工生成可解码的 WebP 样本
 image-webp = "0.2"
+# 仅测试用：CFB 验证器内联测试造临时文件
+tempfile = { workspace = true }
 
 # 打包（M4）：Windows 资源嵌入（ico + 版本信息）
 [target.'cfg(windows)'.build-dependencies]

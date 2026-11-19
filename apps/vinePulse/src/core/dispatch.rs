@@ -10,6 +10,7 @@ use crate::verifiers::{
     image::{BmpVerifier, GifVerifier, IcoVerifier, JpegVerifier, PngVerifier, TiffVerifier, WebpVerifier},
     media::MediaVerifier,
     font::FontVerifier,
+    ole::CfbVerifier,
 };
 
 /// 魔数识别出的文件类型
@@ -52,6 +53,7 @@ pub enum MagicKind {
     Lz4,
     Asf,
     Macho,
+    Cfb,
 }
 
 impl MagicKind {
@@ -94,6 +96,7 @@ impl MagicKind {
         MagicKind::Lz4 => "LZ4",
         MagicKind::Asf => "ASF",
         MagicKind::Macho => "Mach-O",
+        MagicKind::Cfb => "CFB (OLE)",
     }
 }
 }
@@ -156,6 +159,9 @@ pub fn detect_magic(head: &[u8]) -> Option<MagicKind> {
     }
     if starts(head, b"PK\x03\x04") || starts(head, b"PK\x05\x06") || starts(head, b"PK\x07\x08") {
         return Some(MagicKind::Zip);
+    }
+    if starts(head, &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) {
+        return Some(MagicKind::Cfb);
     }
     if starts(head, b"7z\xbc\xaf\x27\x1c") {
         return Some(MagicKind::SevenZ);
@@ -399,6 +405,9 @@ pub fn expected_by_ext(ext: &str) -> Option<MagicKind> {
         "zst" | "zstd" => MagicKind::Zstd,
         "lz4" => MagicKind::Lz4,
         "asf" | "wmv" | "wma" | "wax" | "wvx" => MagicKind::Asf,
+        // 老版 Office / MSI：CFB 容器（魔数优先；扩展名仅兜底）
+        "doc" | "dot" | "docb" | "xls" | "xlt" | "xlm" | "ppt" | "pot" | "pps"
+        | "msi" | "msp" | "mst" | "mpp" => MagicKind::Cfb,
         _ => return None,
     })
 }
@@ -431,6 +440,7 @@ fn registry() -> Vec<Box<dyn Verifier>> {
         Box::new(FontVerifier),
         Box::new(CompressVerifier),
         Box::new(MachoVerifier),
+        Box::new(CfbVerifier),
     ]
 }
 

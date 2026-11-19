@@ -6,4 +6,5 @@ pub mod font;
 pub mod generic;
 pub mod image;
 pub mod media;
+pub mod ole;
 pub mod tools;
