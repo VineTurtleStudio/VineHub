@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use vine_press_lib::dupes::find_duplicates;
 
@@ -10,7 +10,7 @@ fn fixture(name: &str) -> PathBuf {
     dir
 }
 
-fn write(dir: &PathBuf, rel: &str, content: &[u8]) {
+fn write(dir: &Path, rel: &str, content: &[u8]) {
     let p = dir.join(rel);
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).unwrap();

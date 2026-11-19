@@ -433,7 +433,11 @@ fn write_manifest(
         index,
         total,
         rel_path: rel,
-        unit_percent: if total == 0 { 100 } else { (index * 100 / total) as u8 },
+        unit_percent: (index as u64)
+            .checked_mul(100)
+            .and_then(|v| v.checked_div(total as u64))
+            .unwrap_or(100)
+            .min(100) as u8,
         global_percent: 100.0,
         status: status.into(),
         message,

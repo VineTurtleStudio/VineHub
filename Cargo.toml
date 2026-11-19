@@ -17,7 +17,6 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-repository = ""
 
 [workspace.dependencies]
 vine-plugin-api = { path = "crates/vine-plugin-api" }

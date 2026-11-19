@@ -91,7 +91,7 @@ pub fn extract(entry: &Entry, unit: &Path, fields: &[String]) -> Found {
         if let Some(v) = note_value(&note_map, &["专辑名称", "作品名称", "标题"]) {
             found.insert("title".into(), (v, "已有说明文件".into()));
         } else {
-            let from_tag = need_tag_field.then(|| audio()).and_then(|t| nonempty(if !t.album.is_empty() { t.album } else { t.title }));
+            let from_tag = need_tag_field.then(&audio).and_then(|t| nonempty(if !t.album.is_empty() { t.album } else { t.title }));
             if let Some(v) = from_tag {
                 found.insert("title".into(), (v, "音频标签".into()));
             } else if !dir.title.is_empty() {
@@ -103,7 +103,7 @@ pub fn extract(entry: &Entry, unit: &Path, fields: &[String]) -> Found {
         if let Some(v) = note_value(&note_map, &["艺人", "画师", "作者"]) {
             found.insert("artist".into(), (v, "已有说明文件".into()));
         } else {
-            let from_tag = need_tag_field.then(|| audio()).and_then(|t| nonempty(t.artist));
+            let from_tag = need_tag_field.then(&audio).and_then(|t| nonempty(t.artist));
             if let Some(v) = from_tag {
                 found.insert("artist".into(), (v, "音频标签".into()));
             } else if !dir.artist.is_empty() {
@@ -115,7 +115,7 @@ pub fn extract(entry: &Entry, unit: &Path, fields: &[String]) -> Found {
         if let Some(v) = note_value(&note_map, &["发行日期", "日期"]) {
             found.insert("date".into(), (v, "已有说明文件".into()));
         } else {
-            let from_tag = need_tag_field.then(|| audio()).and_then(|t| nonempty(t.date));
+            let from_tag = need_tag_field.then(&audio).and_then(|t| nonempty(t.date));
             if let Some(v) = from_tag {
                 found.insert("date".into(), (v, "音频标签".into()));
             } else if !dir.date.is_empty() {
@@ -127,7 +127,7 @@ pub fn extract(entry: &Entry, unit: &Path, fields: &[String]) -> Found {
         if let Some(v) = note_value(&note_map, &["规格品番", "品番"]) {
             found.insert("catalog".into(), (v, "已有说明文件".into()));
         } else {
-            let from_tag = need_tag_field.then(|| audio()).and_then(|t| nonempty(t.catalog));
+            let from_tag = need_tag_field.then(&audio).and_then(|t| nonempty(t.catalog));
             if let Some(v) = from_tag {
                 found.insert("catalog".into(), (v, "音频标签".into()));
             } else if !dir.catalog.is_empty() {
@@ -139,7 +139,7 @@ pub fn extract(entry: &Entry, unit: &Path, fields: &[String]) -> Found {
         if let Some(v) = note_value(&note_map, &["唱片公司", "厂牌", "唱片品牌"]) {
             found.insert("label".into(), (v, "已有说明文件".into()));
         } else {
-            let from_tag = need_tag_field.then(|| audio()).and_then(|t| nonempty(t.label));
+            let from_tag = need_tag_field.then(audio).and_then(|t| nonempty(t.label));
             if let Some(v) = from_tag {
                 found.insert("label".into(), (v, "音频标签".into()));
             } else if let Some(prefix) = dir.catalog.split('-').next() {
@@ -983,13 +983,13 @@ fn id3_tags(b: &[u8]) -> AudioTags {
             }
             "TALB" => t.album = text_body(body),
             "TDRC" | "TYER" | "TDRL" => t.date = text_body(body),
-            "TXXX" => {
-                if body.len() > 2 {
+            "TXXX"
+                if body.len() > 2 => {
                     let enc = body[0];
                     let wide = enc == 1 || enc == 2;
                     let step = if wide { 2 } else { 1 };
                     let mut k = 1usize;
-                    while k + step <= body.len() - 1 {
+                    while k + step < body.len() {
                         let hit = if wide {
                             body[k] == 0 && body[k + 1] == 0
                         } else {
@@ -1009,7 +1009,6 @@ fn id3_tags(b: &[u8]) -> AudioTags {
                         t.catalog = val;
                     }
                 }
-            }
             _ => {}
         }
         pos += 10 + fsize;
@@ -1130,11 +1129,10 @@ fn composition_tags(idx: &FileIndex, entry: &Entry) -> Vec<String> {
                 image_exts.push(ext);
             }
             "pdf" | "epub" | "azw3" | "mobi" | "doc" | "docx" | "cbz" | "cbr" | "zip" | "rar"
-            | "7z" | "mp4" | "mkv" | "avi" | "lrc" | "ass" | "srt" | "psd" | "ai" => {
-                if !tokens.contains(&ext) {
+            | "7z" | "mp4" | "mkv" | "avi" | "lrc" | "ass" | "srt" | "psd" | "ai"
+                if !tokens.contains(&ext) => {
                     tokens.push(ext);
                 }
-            }
             _ => {}
         }
     }

@@ -90,7 +90,7 @@ pub fn is_part_name(name: &str) -> bool {
         "画像集", "ジャケット", "内页", "封皮", "扫描", "掃描", "内封", "背景", "歌词",
         "特典", "封面", "封底", "官方乐谱", "钢琴谱", "其他乐器",
     ];
-    if EXACT_CJK.iter().any(|w| n == *w) {
+    if EXACT_CJK.contains(&n) {
         return true;
     }
 
@@ -105,8 +105,7 @@ pub fn is_part_name(name: &str) -> bool {
     }
 
     // 4) Type-A / Type B
-    if lower.starts_with("type") {
-        let rest = &lower[4..];
+    if let Some(rest) = lower.strip_prefix("type") {
         if rest.starts_with('-') || rest.starts_with(' ') || rest.starts_with('_') {
             return true;
         }
@@ -188,7 +187,7 @@ fn is_short_code(n: &str) -> bool {
             return false;
         }
     }
-    letters >= 1 && letters <= 4 && digits >= 1 && digits <= 3 && letters + digits == n.len()
+    (1..=4).contains(&letters) && (1..=3).contains(&digits) && letters + digits == n.len()
 }
 
 fn has_bracketed_digits(n: &str) -> bool {
@@ -317,7 +316,7 @@ fn is_exact_segment(seg: &str, cat: Cat) -> bool {
         Cat::Video => VIDEO_WORDS,
         Cat::Doc => DOC_WORDS,
     };
-    if cjk.iter().any(|w| s == *w) {
+    if cjk.contains(&s) {
         return true;
     }
     match cat {

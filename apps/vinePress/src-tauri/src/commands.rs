@@ -1120,7 +1120,10 @@ pub fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
-fn begin_job(state: &JobState) -> Result<(Arc<AtomicBool>, Arc<Mutex<Option<Arc<AtomicBool>>>>), String> {
+/// 取消槽：本任务的取消位 + 全局取消共享槽
+type CancelSlots = (Arc<AtomicBool>, Arc<Mutex<Option<Arc<AtomicBool>>>>);
+
+fn begin_job(state: &JobState) -> Result<CancelSlots, String> {
     let slot = state.cancel.clone();
     let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
     if guard.is_some() {

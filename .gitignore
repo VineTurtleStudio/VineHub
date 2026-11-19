@@ -14,6 +14,10 @@ dist-portable/
 # Tauri 生成物
 **/src-tauri/gen/
 
+# VineHub 桌面打包产物（tools/package-desktop.ps1 生成）
+apps/vine-hub/src-tauri/binaries/
+apps/vine-hub/src-tauri/resources/
+
 # 系统
 .DS_Store
 Thumbs.db
@@ -24,3 +28,6 @@ Thumbs.db
 # IDE / 本地打包产物
 .idea/
 apps/vineCurator/release/
+
+# ZCode 会话本地状态（交接文档等）
+.zcode/

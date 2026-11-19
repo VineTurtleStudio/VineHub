@@ -1,6 +1,6 @@
 use std::fs::{self, File};
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use vine_press_lib::archive::{create_zip, ArchiveRequest};
 
@@ -11,7 +11,7 @@ fn temp_dir(name: &str) -> PathBuf {
     d
 }
 
-fn make_src(dir: &PathBuf) {
+fn make_src(dir: &Path) {
     fs::create_dir_all(dir.join("sub")).unwrap();
     fs::write(dir.join("a.txt"), b"hello vinePress").unwrap();
     fs::write(dir.join("sub").join("b.txt"), b"second").unwrap();
@@ -19,11 +19,11 @@ fn make_src(dir: &PathBuf) {
     fs::write(dir.join("Thumbs.db"), b"junk").unwrap();
 }
 
-fn request(src: &PathBuf, out: &PathBuf, overwrite: bool) -> ArchiveRequest {
+fn request(src: &Path, out: &Path, overwrite: bool) -> ArchiveRequest {
     ArchiveRequest {
         rar_path: String::new(),
-        src_dir: src.clone(),
-        out_archive: out.clone(),
+        src_dir: src.to_path_buf(),
+        out_archive: out.to_path_buf(),
         password: None,
         encrypt_names: false,
         volume_mib: 0,

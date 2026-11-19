@@ -427,11 +427,12 @@ fn create_zip_inner(
                 zip.write_all(&buf[..n])
                     .map_err(|e| ZipFail::Fail(format!("写入 {} 失败: {}", name, e)))?;
                 written += n as u64;
-                let pc = if total == 0 {
-                    100u8
-                } else {
-                    (written.saturating_mul(100) / total).min(100) as u8
-                };
+                // total==0 时 checked_div 返回 None → 回退 100%（与原守卫语义一致）
+                let pc = written
+                    .saturating_mul(100)
+                    .checked_div(total)
+                    .unwrap_or(100)
+                    .min(100) as u8;
                 progress(pc);
             }
         }

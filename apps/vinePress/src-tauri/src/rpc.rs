@@ -2,7 +2,7 @@
 //!
 //! - argv 最早分流进入本模块，跳过 Tauri GUI 初始化
 //! - 方法面：`plan.start` / `dupes.find` / `export.start`（zip）
-//!   + P3.3 GUI 面覆盖（`scan.directory`/`project.*`/`fs.*`/`names.*`/`notes.*`/`tools.probe`）
+//!   及 P3.3 GUI 面覆盖（`scan.directory`/`project.*`/`fs.*`/`names.*`/`notes.*`/`tools.probe`）
 //!   / `task.cancel`（通知）；ack 先回 taskId，进度走 `task.progress`，
 //!   终态以同 id 第二响应返回（id 配对 = 终态）
 

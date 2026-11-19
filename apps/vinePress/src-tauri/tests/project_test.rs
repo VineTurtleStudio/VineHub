@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use vine_press_lib::project::{ArchiveSettings, Project};
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -9,7 +9,7 @@ fn temp_dir(name: &str) -> PathBuf {
     d
 }
 
-fn sidecar(path: &PathBuf, ext: &str) -> PathBuf {
+fn sidecar(path: &Path, ext: &str) -> PathBuf {
     let mut s = path.to_string_lossy().to_string();
     s.push('.');
     s.push_str(ext);

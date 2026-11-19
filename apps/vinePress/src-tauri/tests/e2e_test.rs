@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use vine_press_lib::detect::detect;
 use vine_press_lib::export::{run_export, ExportConfig, ExportProgress};
@@ -25,7 +25,7 @@ fn temp_dir(name: &str) -> PathBuf {
     d
 }
 
-fn build_source(root: &PathBuf) {
+fn build_source(root: &Path) {
     let unit_a = root.join("001 测试作品").join("画集").join("单位A");
     let unit_b = root.join("001 测试作品").join("画集").join("单位B");
     fs::create_dir_all(unit_a.join("本体")).unwrap();

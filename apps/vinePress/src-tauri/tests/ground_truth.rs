@@ -58,11 +58,10 @@ fn ground_truth_units() {
         let mut best: Option<(usize, usize)> = None; // (common_len, index)
         for (i, a) in unmatched_actual.iter().enumerate() {
             let common = common_prefix_len(e, a);
-            if common >= 40 {
-                if best.map(|(l, _)| common > l).unwrap_or(true) {
+            if common >= 40
+                && best.map(|(l, _)| common > l).unwrap_or(true) {
                     best = Some((common, i));
                 }
-            }
         }
         match best {
             Some((common, i)) => {

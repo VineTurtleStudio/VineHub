@@ -116,11 +116,14 @@ fn probe(unit_path: &Path) -> Probe {
     p
 }
 
+/// (分辨率, 出现次数) 计数表
+type ResolutionCounts = Vec<((u32, u32), u32)>;
+
 /// 读取图像尺寸（只读文件头，抽样最多 60 张）
-fn sample_resolutions(unit_path: &Path, images: &[String]) -> (Vec<((u32, u32), u32)>, usize, usize) {
+fn sample_resolutions(unit_path: &Path, images: &[String]) -> (ResolutionCounts, usize, usize) {
     let total = images.len();
     let take = total.min(60);
-    let mut counts: Vec<((u32, u32), u32)> = Vec::new();
+    let mut counts: ResolutionCounts = Vec::new();
     let mut sampled = 0usize;
     for rel in images.iter().take(take) {
         let path = unit_path.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
@@ -132,7 +135,7 @@ fn sample_resolutions(unit_path: &Path, images: &[String]) -> (Vec<((u32, u32), 
             }
         }
     }
-    counts.sort_by(|a, b| b.1.cmp(&a.1));
+    counts.sort_by_key(|c| std::cmp::Reverse(c.1));
     (counts, sampled, total)
 }
 
@@ -380,7 +383,7 @@ fn render_album(input: &NoteInput, p: &Probe) -> String {
         out.push_str(&field("备注", &e.notes));
     }
     out.push_str(&field("文件格式", &audio_desc));
-    out.push_str(&field("曲目数量", &format!("{} 首", tracks.len())));
+    out.push_str(&field("曲目数量", format!("{} 首", tracks.len())));
     out.push_str("\n【曲目列表 / Tracklist】\n");
     if tracks.is_empty() {
         out.push_str("  （未检测到曲目信息）\n");
@@ -413,7 +416,7 @@ fn render_multi(input: &NoteInput, p: &Probe, volumes: &[&crate::scan::SubdirSta
         out.push_str(&field("备注", &e.notes));
     }
     out.push_str(&field("文件格式", &audio_desc));
-    out.push_str(&field("本资源收录", &names.join("、")));
+    out.push_str(&field("本资源收录", names.join("、")));
     out.push_str("\n【收录曲目 / Tracklist】\n");
     for name in &names {
         out.push_str(&format!("\n◆ {}\n", name));
@@ -443,7 +446,7 @@ fn render_publication(input: &NoteInput, p: &Probe) -> String {
     if !e.notes.is_empty() {
         out.push_str(&field("备注", &e.notes));
     }
-    out.push_str(&field("资料类型", &publication_type(e, s)));
+    out.push_str(&field("资料类型", publication_type(e, s)));
     out.push_str(&field(
         "出版方／发行商",
         pick(&e.publisher, &default_publisher(e)),
@@ -456,14 +459,14 @@ fn render_publication(input: &NoteInput, p: &Probe) -> String {
             e.date.clone()
         },
     ));
-    out.push_str(&field("文件格式", &format_counts(p)));
+    out.push_str(&field("文件格式", format_counts(p)));
     out.push_str(&field(
         "分辨率统计",
-        &resolution_line(input.unit_path, p),
+        resolution_line(input.unit_path, p),
     ));
     out.push_str(&field(
         "文件数量",
-        &format!(
+        format!(
             "{} 个（图像 {} / 文档 {}{}），合计 {}",
             content_count(p),
             s.image_count,
@@ -472,7 +475,7 @@ fn render_publication(input: &NoteInput, p: &Probe) -> String {
             format_size(p.content_size)
         ),
     ));
-    out.push_str(&field("册数／卷数", &volume_count_line(s)));
+    out.push_str(&field("册数／卷数", volume_count_line(s)));
     out.push_str("\n【收录内容 / Contents】\n");
     out.push_str(&contents_block(input, p));
     out.push_str(&footer("本信息文件由本地资料库自动整理生成（内容以文件夹实际文件为准）"));
@@ -619,7 +622,7 @@ fn format_counts(p: &Probe) -> String {
             None => counts.push((label, 1)),
         }
     }
-    counts.sort_by(|a, b| b.1.cmp(&a.1));
+    counts.sort_by_key(|c| std::cmp::Reverse(c.1));
     let text = counts
         .iter()
         .take(3)

@@ -61,7 +61,7 @@ impl Client {
         while std::time::Instant::now() < deadline {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             let Some(msg) = self.recv(remaining) else { break };
-            if msg["id"] == Value::from(id) && msg.get("method").is_none() {
+            if msg["id"] == id && msg.get("method").is_none() {
                 return Some(msg);
             }
         }
@@ -74,7 +74,7 @@ impl Client {
         while std::time::Instant::now() < deadline {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             let Some(msg) = self.recv(remaining) else { break };
-            if msg["id"] == Value::from(id) && msg.get("method").is_none() {
+            if msg["id"] == id && msg.get("method").is_none() {
                 let r = &msg["result"];
                 let is_terminal = r.get("unitCount").is_some()
                     || r.get("groupCount").is_some()
@@ -157,7 +157,7 @@ fn plan_start_ack_progress_terminal() {
     while std::time::Instant::now() < deadline && task_id.is_none() {
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
         let Some(msg) = client.recv(remaining) else { break };
-        if msg["id"] == Value::from(1) && msg.get("method").is_none() {
+        if msg["id"] == 1 && msg.get("method").is_none() {
             task_id = msg["result"]["taskId"].as_str().map(|s| s.to_string());
         }
     }

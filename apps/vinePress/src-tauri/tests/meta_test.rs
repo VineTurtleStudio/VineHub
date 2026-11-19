@@ -127,8 +127,8 @@ fn parses_existing_note_fields() {
     );
     assert_eq!(found.get("date").map(|x| x.0.as_str()), Some("2016-04-29"));
     // 占位值不应成为提案
-    assert!(found.get("publisher").is_none(), "占位出版方应被忽略");
-    assert!(found.get("rank").is_none());
+    assert!(!found.contains_key("publisher"), "占位出版方应被忽略");
+    assert!(!found.contains_key("rank"));
 }
 
 #[test]

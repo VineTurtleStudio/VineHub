@@ -111,23 +111,23 @@ fn rejects_copy_and_move_into_own_subdir() {
     let dest_s = format!("{}/源目录/内层", root_s);
 
     // 复制到自身子目录 -> 拒绝（否则无限递归）
-    let err = copy_items(&root_s, &[src_s.clone()], &dest_s).unwrap_err();
+    let err = copy_items(&root_s, std::slice::from_ref(&src_s), &dest_s).unwrap_err();
     assert!(err.contains("自身子目录"), "错误信息应说明原因: {}", err);
     assert!(!root.join("源目录/内层").join("源目录").exists());
 
     // 目标目录尚未存在时也不能悄悄创建残留
     let dest2 = format!("{}/源目录/新建子目录", root_s);
-    assert!(copy_items(&root_s, &[src_s.clone()], &dest2).is_err());
+    assert!(copy_items(&root_s, std::slice::from_ref(&src_s), &dest2).is_err());
     assert!(!root.join("源目录/新建子目录").exists(), "拒绝时不应留下目录");
 
     // 移动到自身子目录 -> 拒绝
-    assert!(move_items(&root_s, &[src_s.clone()], &dest_s).is_err());
+    assert!(move_items(&root_s, std::slice::from_ref(&src_s), &dest_s).is_err());
     assert!(src.exists(), "源目录必须完好");
 
     // 同级目录复制仍然允许
     let ok = copy_items(
         &root_s,
-        &[src_s.clone()],
+        std::slice::from_ref(&src_s),
         &format!("{}/兄弟", root_s),
     )
     .unwrap();
