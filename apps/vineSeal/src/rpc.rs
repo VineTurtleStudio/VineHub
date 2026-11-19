@@ -183,6 +183,26 @@ fn handle_transfer_start(
         Some("move") => TransferMode::Move,
         Some(other) => return invalid_params(id, format!("mode 非法: {other}（应为 copy/move）")),
     };
+    // 算法 / 冲突策略 / 完美校验 / 跳过同 size+mtime：均缺省回退默认值
+    let algo = match params.algo.as_deref() {
+        None | Some("sha256") => HashAlgo::Sha256,
+        Some("xxh3") => HashAlgo::Xxh3,
+        Some("crc32") => HashAlgo::Crc32,
+        Some("md5") => HashAlgo::Md5,
+        Some(other) => {
+            return invalid_params(id, format!("algo 非法: {other}（应为 sha256/xxh3/crc32/md5）"))
+        }
+    };
+    let conflict = match params.conflict.as_deref() {
+        None | Some("rename") => ConflictPolicy::Rename,
+        Some("skip") => ConflictPolicy::Skip,
+        Some("overwrite") => ConflictPolicy::Overwrite,
+        Some(other) => {
+            return invalid_params(id, format!("conflict 非法: {other}（应为 skip/overwrite/rename）"))
+        }
+    };
+    let perfect = params.perfect.unwrap_or(false);
+    let skip_identical = params.skip_identical.unwrap_or(true);
     let dest = PathBuf::from(&params.dest);
     if !dest.is_dir() {
         return invalid_params(id, format!("目标目录不存在: {}", params.dest));
@@ -194,7 +214,7 @@ fn handle_transfer_start(
         if !src_path.exists() {
             return invalid_params(id, format!("源不存在: {src}"));
         }
-        match build_plan(&src_path, &dest, ConflictPolicy::Rename) {
+        match build_plan(&src_path, &dest, conflict) {
             Ok(p) => plans.push(p),
             Err(e) => return invalid_params(id, e.to_string()),
         }
@@ -236,7 +256,16 @@ fn handle_transfer_start(
     std::thread::spawn(move || {
         let opts = TransferOptions {
             mode,
-            ..Default::default()
+            copy: crate::core::transfer::CopyOptions {
+                algo,
+                verify: if perfect {
+                    crate::core::transfer::VerifyMode::Perfect
+                } else {
+                    crate::core::transfer::VerifyMode::Conventional
+                },
+                skip_identical,
+                ..Default::default()
+            },
         };
         let task_for_progress = task_id.clone();
         let summary = run_transfer(

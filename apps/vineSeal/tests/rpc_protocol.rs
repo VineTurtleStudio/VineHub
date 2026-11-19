@@ -184,6 +184,72 @@ fn transfer_start_progress_and_terminal() {
 }
 
 #[test]
+fn transfer_start_custom_algo_conflict_and_invalid_rejected() {
+    let dir = temp_dir("transfer-opts");
+    let src_dir = dir.join("src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    std::fs::write(src_dir.join("a.txt"), b"aaaaa").unwrap();
+    let dst = dir.join("dst");
+    std::fs::create_dir_all(&dst).unwrap();
+
+    let mut client = Client::spawn();
+
+    // 非法 algo / conflict → -32602
+    client.request(
+        1,
+        "transfer.start",
+        Some(serde_json::json!({
+            "sources": [src_dir.to_string_lossy()],
+            "dest": dst.to_string_lossy(),
+            "algo": "crc64",
+        })),
+    );
+    let resp = client.recv_response_for(1, Duration::from_secs(5)).unwrap();
+    assert_eq!(resp["error"]["code"], -32602, "得到 {resp}");
+
+    client.request(
+        2,
+        "transfer.start",
+        Some(serde_json::json!({
+            "sources": [src_dir.to_string_lossy()],
+            "dest": dst.to_string_lossy(),
+            "conflict": "merge",
+        })),
+    );
+    let resp = client.recv_response_for(2, Duration::from_secs(5)).unwrap();
+    assert_eq!(resp["error"]["code"], -32602, "得到 {resp}");
+
+    // 自定义参数：xxh3 + skip 冲突 + 完美校验 + 关闭跳过同文件
+    client.request(
+        3,
+        "transfer.start",
+        Some(serde_json::json!({
+            "sources": [src_dir.to_string_lossy()],
+            "dest": dst.to_string_lossy(),
+            "mode": "copy",
+            "algo": "xxh3",
+            "conflict": "skip",
+            "perfect": true,
+            "skipIdentical": false,
+        })),
+    );
+    let ack = client.recv_response_for(3, Duration::from_secs(5)).unwrap();
+    let task_id = ack["result"]["taskId"].as_str().unwrap().to_string();
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let terminal = loop {
+        assert!(std::time::Instant::now() < deadline, "等待终态超时");
+        let msg = client.recv(Duration::from_secs(10)).expect("连接不应断开");
+        if msg.get("method").is_none() && msg["id"] == 3 {
+            break msg;
+        }
+    };
+    let result = &terminal["result"];
+    assert_eq!(result["taskId"], task_id.as_str());
+    assert_eq!(result["bad"], 0, "得到 {result}");
+    assert!(dst.join("src/a.txt").exists());
+}
+
+#[test]
 fn verify_start_and_terminal() {
     let dir = temp_dir("verify");
     std::fs::write(dir.join("a.txt"), b"hello").unwrap();

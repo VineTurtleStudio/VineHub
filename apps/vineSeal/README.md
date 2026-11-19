@@ -62,11 +62,14 @@ vine-seal hash <路径> [-a 算法]                         # 只计算并打印
 
 - `plugin.info` → capabilities `["transfer", "verify", "cancel"]`
 - `ping`
-- `transfer.start`（sources/dest/mode，复用 `vine-plugin-api::TransferStartParams`）→ ack taskId → `task.progress` 通知 → 同 id 终态响应（ok/bad/skipped/bytes/outcomes）
+- `transfer.start`（复用 `vine-plugin-api::TransferStartParams`）→ ack taskId → `task.progress` 通知 → 同 id 终态响应（ok/bad/skipped/bytes/outcomes）
+  - `sources` / `dest` / `mode`（copy|move）
+  - `algo`：sha256（默认）| xxh3 | crc32 | md5
+  - `conflict`：rename（默认）| skip | overwrite
+  - `perfect`：完美校验（写后复读源比对，默认 false）
+  - `skipIdentical`：跳过同 size+mtime（默认 true）
 - `verify.start`（manifest/base/algo，复用 `VerifyStartParams`）→ ack → 进度 → 终态（ok/missing/mismatch/readError/items）
 - `task.cancel`（通知或请求）；stdin 关闭后等待在途任务 ≤10s
-
-v1 的 RPC 转移固定使用默认选项（sha256 + 常规校验 + rename 冲突策略）；算法/策略定制走 CLI/GUI。
 
 ## 6. 技术选型与结构
 
