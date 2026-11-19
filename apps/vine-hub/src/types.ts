@@ -7,6 +7,7 @@ export interface PanelView {
 
 export interface PluginView {
   id: string;
+  root: string;
   name: string;
   version: string;
   apiVersion: string;
@@ -17,6 +18,8 @@ export interface PluginView {
   entryOverride: string | null;
   resolvedEntry: string | null;
   panels: PanelView[];
+  /** 命令面 id 列表（命令型插件 UI 用） */
+  commands: string[];
 }
 
 export interface ImportResult {
@@ -75,6 +78,12 @@ export interface ScanTerminal {
 }
 
 export type TaskStatus = "pending" | "running" | "done" | "failed" | "cancelled";
+
+export interface LogFileInfo {
+  name: string;
+  size: number;
+  modifiedUnix: number;
+}
 
 export interface TaskProgress {
   taskId: string;

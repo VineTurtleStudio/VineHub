@@ -74,6 +74,9 @@ pub struct ScanSummary {
 pub struct PluginRegistry {
     plugins_dir: PathBuf,
     entries: BTreeMap<String, PluginEntry>,
+    /// 安装版回退目录（主程序所在目录）：sidecar exe 与主程序同目录安装，
+    /// manifest entry 为裸文件名时可在此解析。
+    exe_dir: Option<PathBuf>,
 }
 
 impl PluginRegistry {
@@ -81,7 +84,14 @@ impl PluginRegistry {
         Self {
             plugins_dir: plugins_dir.into(),
             entries: BTreeMap::new(),
+            exe_dir: None,
         }
+    }
+
+    /// 设置安装版 exe 目录回退（P4.2 externalBin 布局）。
+    pub fn with_exe_dir(mut self, dir: Option<PathBuf>) -> Self {
+        self.exe_dir = dir;
+        self
     }
 
     pub fn plugins_dir(&self) -> &Path {
@@ -212,7 +222,7 @@ impl PluginRegistry {
         self.entries.remove(id).is_some()
     }
 
-    /// 入口解析顺序：绝对路径 > 插件目录相对 > 设置页覆盖 > PATH。
+    /// 入口解析顺序：绝对路径 > 插件目录相对 > 设置页覆盖 > 安装版 exe 目录 > PATH。
     ///
     /// 返回第一个真实存在的候选；均不存在时返回「覆盖路径或插件目录相对」的首选候选
     /// （由调用方决定报错展示）。
@@ -228,10 +238,14 @@ impl PluginRegistry {
         } else {
             candidates.push(entry.root.join(raw_path));
         }
-        if let Some(over) = settings_override {
-            if !over.as_os_str().is_empty() {
-                candidates.push(over.to_path_buf());
-            }
+        if let Some(over) = settings_override.filter(|o| !o.as_os_str().is_empty()) {
+            candidates.push(over.to_path_buf());
+        }
+        // P4.2：安装版 sidecar exe 与主程序同目录，entry 记裸文件名
+        if let Some(dir) = &self.exe_dir
+            && let Some(basename) = raw_path.file_name()
+        {
+            candidates.push(dir.join(basename));
         }
         candidates.into_iter().find(|p| p.is_file())
     }
@@ -378,5 +392,24 @@ mod tests {
             reg.resolve_entry("vine.pulse", Some(&override_exe)).unwrap(),
             override_exe
         );
+    }
+
+    #[test]
+    fn resolve_entry_falls_back_to_exe_dir() {
+        // P4.2 安装版布局：entry 为裸文件名，sidecar exe 与主程序同目录
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("pulse");
+        write_manifest(&p, "vine.pulse", "vine-pulse.exe", "0.1.0");
+
+        let mut reg = PluginRegistry::new(tmp.path());
+        reg.scan().unwrap();
+        assert!(reg.resolve_entry("vine.pulse", None).is_none());
+
+        let exe_dir = tmp.path().join("install");
+        fs::create_dir_all(&exe_dir).unwrap();
+        let installed = exe_dir.join("vine-pulse.exe");
+        fs::write(&installed, b"x").unwrap();
+        let reg = reg.with_exe_dir(Some(exe_dir));
+        assert_eq!(reg.resolve_entry("vine.pulse", None).unwrap(), installed);
     }
 }

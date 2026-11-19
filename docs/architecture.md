@@ -79,6 +79,10 @@ D:\VineTurtleStudio\Projects\
 
 ## 二、插件规范 v1（`plugin.json`）
 
+> 状态：**已实现并定稿于本节**。清单结构 / 校验规则见 `crates/vine-plugin-api/src/manifest.rs`；
+> `.vpkg`（zip + `manifest.sha256`）安装/回滚/卸载见 `apps/vine-hub/src-tauri/src/install.rs`
+> 与 `apps/vine-hub/README.md`。
+
 ```jsonc
 {
   "schemaVersion": 1,
@@ -114,7 +118,10 @@ D:\VineTurtleStudio\Projects\
 
 ## 三、RPC 协议 v1（`docs/rpc-protocol.md`）
 
-**传输**：子进程 stdin/stdout，**一行一条 UTF-8 JSON**（JSON-RPC 2.0 风格）；stderr 一律视为日志，宿主落盘到 `dataDir/logs/`。
+> 状态：**已实现并定稿于本节**（单独的 rpc-protocol.md 未拆出）。类型与编解码见
+> `crates/vine-plugin-api/src/rpc.rs`；各插件协议测试见其 `tests/rpc_protocol.rs`。
+
+**传输**：子进程 stdin/stdout，**一行一条 UTF-8 JSON**（JSON-RPC 2.0 风格）；stderr 一律视为日志，宿主落盘到 hub 数据目录 `logs/`（`{plugin_id}.log`）。
 
 **Windows 规则**：`CREATE_NO_WINDOW` 启动；宿主退出用 Job Object（或 `taskkill /T`）保证无孤儿进程。
 
@@ -248,3 +255,7 @@ P2 = 全插件可编排（Press → Sync → Curator → Cursor）
 P3 = 单窗口壳（iframe 面板收编）
 P4 = v1.0 可发布
 ```
+
+> 进度（2026-11-19）：P0–P3 全部完成；P4.1（.vpkg 正式化）、P4.2（NSIS/MSI 打包 +
+> externalBin 布局）、P4.3（插件管理页）、P4.4（杀软话术）已落地——P4.5 文档随本注记
+> 一并收尾。签名与自动更新仍待外部资源（代码签名证书 / 更新分发服务器）。

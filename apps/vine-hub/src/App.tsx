@@ -8,6 +8,7 @@ import {
   rescanPlugins,
   setEntryOverride,
   setPluginEnabled,
+  uninstallPlugin,
 } from "./api";
 import type { PluginView } from "./types";
 import { PluginDetail } from "./components/PluginDetail";
@@ -100,6 +101,26 @@ export default function App() {
     try {
       setPlugins(await rescanPlugins());
       setNotice("已重新扫描插件目录");
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUninstall = async (id: string, deleteData: boolean) => {
+    setBusy(true);
+    try {
+      const list = await uninstallPlugin(id, deleteData);
+      setPlugins(list);
+      setPage((prev) => {
+        if (prev.kind === "plugin" && prev.id === id) {
+          return list.length > 0 ? { kind: "plugin", id: list[0].id } : { kind: "settings" };
+        }
+        return prev;
+      });
+      setNotice(deleteData ? "已卸载（含宿主侧日志与记录）" : "已卸载");
       setError(null);
     } catch (e) {
       setError(String(e));
@@ -212,6 +233,7 @@ export default function App() {
             onLaunch={() => handleLaunch(selected.id)}
             onOverrideSave={(path) => handleOverrideSave(selected.id, path)}
             onToggleEnabled={() => handleToggleEnabled(selected)}
+            onUninstall={handleUninstall}
             onNotify={(level, message) => {
               if (level === "error") setError(message);
               else setNotice(message);

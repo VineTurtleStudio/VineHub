@@ -33,6 +33,8 @@ export function PulsePanel({ pluginId }: Props) {
   const [path, setPath] = useState("");
   const [types, setTypes] = useState<string[]>([]);
   const [deep, setDeep] = useState(false);
+  const [full, setFull] = useState(false);
+  const [manifest, setManifest] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(
@@ -76,6 +78,19 @@ export function PulsePanel({ pluginId }: Props) {
     if (picked && !Array.isArray(picked)) setPath(picked);
   };
 
+  const pickManifest = async () => {
+    const picked = await open({
+      multiple: false,
+      filters: [
+        { name: "哈希清单", extensions: ["sha256", "md5", "sfv", "sha256sum", "md5sum", "crc32"] },
+      ],
+    });
+    if (picked && !Array.isArray(picked)) {
+      setManifest(picked);
+      setPath("");
+    }
+  };
+
   const toggleType = (t: string) => {
     setTypes((prev) =>
       prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t],
@@ -90,7 +105,7 @@ export function PulsePanel({ pluginId }: Props) {
     setCancelling(false);
     try {
       await scanReset(pluginId);
-      await scanStart(pluginId, path, types, deep);
+      await scanStart(pluginId, path, types, deep, full, manifest);
       setScanning(true);
     } catch (e) {
       setError(String(e));
@@ -120,38 +135,51 @@ export function PulsePanel({ pluginId }: Props) {
       <h2>损坏检测（sidecar 扫描）</h2>
 
       <div className="field">
-        <label>扫描路径</label>
-        <div className="row">
-          <input
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-            placeholder="选择文件或目录…"
-            spellCheck={false}
-          />
-          <button className="btn ghost" onClick={pickDir} disabled={scanning}>
-            浏览…
-          </button>
-        </div>
+        <label>{manifest ? "哈希清单（清单内文件为扫描目标并比对哈希）" : "扫描路径"}</label>
+        {manifest ? (
+          <div className="row">
+            <code className="path">{manifest}</code>
+            <button
+              className="btn ghost"
+              onClick={() => setManifest(null)}
+              disabled={scanning}
+            >
+              改用路径模式
+            </button>
+          </div>
+        ) : (
+          <div className="row">
+            <input
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+              placeholder="选择文件或目录…"
+              spellCheck={false}
+            />
+            <button className="btn ghost" onClick={pickDir} disabled={scanning}>
+              浏览…
+            </button>
+            <button className="btn ghost" onClick={pickManifest} disabled={scanning}>
+              导入哈希清单…
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="field">
-        <label>类型过滤（不选 = 全部）</label>
+        <label>{manifest ? "清单模式下类型过滤不生效" : "类型过滤（不选 = 全部）"}</label>
         <div className="chip-row">
-          {TYPE_CHIPS.map((t) => (
-            <button
-              key={t}
-              className={"chip" + (types.includes(t) ? " active" : "")}
-              onClick={() => toggleType(t)}
-              disabled={scanning}
-            >
-              {t}
-            </button>
-          ))}
-          {types.length > 0 && (
-            <button className="chip clear" onClick={() => setTypes([])} disabled={scanning}>
-              全部
-            </button>
-          )}
+          {!manifest &&
+            TYPE_CHIPS.map((t) => (
+              <button
+                key={t}
+                className={"chip" + (types.includes(t) ? " active" : "")}
+                onClick={() => toggleType(t)}
+                disabled={scanning}
+              >
+                {t}
+              </button>
+            ))}
+          {manifest && <span className="hint">类型过滤已禁用（清单模式）</span>}
           <label className="deep-toggle">
             <input
               type="checkbox"
@@ -161,12 +189,25 @@ export function PulsePanel({ pluginId }: Props) {
             />
             强制深度解码
           </label>
+          <label className="deep-toggle">
+            <input
+              type="checkbox"
+              checked={full}
+              onChange={(e) => setFull(e.target.checked)}
+              disabled={scanning}
+            />
+            全面检测（-F，最彻底但很慢）
+          </label>
         </div>
       </div>
 
       <div className="row pulse-actions">
         {!scanning ? (
-          <button className="btn primary" onClick={start} disabled={!path}>
+          <button
+            className="btn primary"
+            onClick={start}
+            disabled={!manifest && !path}
+          >
             {terminal || error ? "重新扫描" : "开始扫描"}
           </button>
         ) : (

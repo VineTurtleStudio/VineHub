@@ -563,3 +563,104 @@ code {
   border-radius: 8px;
   background: #fff;
 }
+
+/* P4.1 卸载确认 */
+.uninstall-confirm {
+  border-color: rgba(220, 90, 90, 0.45);
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-dim);
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+
+.btn.danger {
+  color: #e07a7a;
+  border-color: rgba(220, 90, 90, 0.45);
+}
+
+/* P4.3 诊断日志 */
+.log-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.log-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.log-item {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  font-family: var(--font-mono, monospace);
+}
+
+.log-item:hover {
+  border-color: var(--accent);
+}
+
+.log-meta {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.log-view-wrap {
+  margin-top: 8px;
+}
+
+.log-view-title {
+  margin-bottom: 6px;
+}
+
+.log-view {
+  max-height: 320px;
+  overflow: auto;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--text-dim);
+}
+
+/* D 命令型插件转移表单 */
+label.compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-dim);
+  margin-right: 14px;
+}
+
+label.compact.checkbox input {
+  margin: 0;
+}
+
+label.compact select {
+  background: var(--bg-card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 13px;
+}

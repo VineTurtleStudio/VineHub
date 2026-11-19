@@ -1,9 +1,10 @@
 //! VineHub 宿主入口：Tauri 2 应用装配。
 
 mod commands;
+mod install;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
@@ -43,6 +44,42 @@ fn dev_plugins_dir() -> Option<PathBuf> {
     plugins.is_dir().then_some(plugins)
 }
 
+/// P4.2：把安装包内置的第一方 manifest 播种到插件目录（只补缺失，不覆盖）。
+///
+/// 安装包经 resources 布局携带 `plugins/{id}/plugin.json`（entry 为裸 exe 文件名，
+/// 由注册表的 exe 目录回退解析）。开发期 resource 目录无此内容，静默跳过。
+fn seed_bundled_manifests(app: &tauri::AppHandle, plugins_dir: &Path) {
+    use tauri::Manager;
+
+    let Ok(resource_dir) = app.path().resource_dir() else {
+        return;
+    };
+    // bundle.resources 映射 `"resources/plugins/": "plugins/"` → 落在 $RESOURCE/plugins/
+    let bundled = resource_dir.join("plugins");
+    let Ok(entries) = std::fs::read_dir(&bundled) else {
+        return;
+    };
+    for item in entries.flatten() {
+        if !item.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let dir_name = item.file_name();
+        let target = plugins_dir.join(&dir_name);
+        if target.exists() {
+            continue; // 已安装/已播种：不覆盖（用户可能已改过配置或升级过）
+        }
+        let manifest = item.path().join(vine_plugin_api::PLUGIN_MANIFEST_FILENAME);
+        if !manifest.is_file() {
+            continue;
+        }
+        if let Err(e) = std::fs::create_dir_all(&target)
+            .and_then(|_| std::fs::copy(&manifest, target.join(vine_plugin_api::PLUGIN_MANIFEST_FILENAME)))
+        {
+            eprintln!("播种插件 manifest 失败 {}: {e}", target.display());
+        }
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -61,8 +98,18 @@ pub fn run() {
                 .map(PathBuf::from)
                 .or_else(dev_plugins_dir)
                 .unwrap_or_else(|| data_dir.join("plugins"));
+            std::fs::create_dir_all(&plugins_dir)
+                .map_err(|e| format!("无法创建插件目录 {}: {e}", plugins_dir.display()))?;
 
-            let mut registry = PluginRegistry::new(&plugins_dir);
+            // P4.2：安装版先播种第一方 manifest，再扫描
+            seed_bundled_manifests(&app.handle().clone(), &plugins_dir);
+
+            // 安装版 sidecar exe 与主程序同目录（externalBin 布局）；
+            // 开发期该目录是 target/debug，恰也是 cargo 产物所在，同样可用
+            let exe_dir = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(Path::to_path_buf));
+            let mut registry = PluginRegistry::new(&plugins_dir).with_exe_dir(exe_dir);
             registry
                 .scan()
                 .map_err(|e| format!("扫描插件目录失败: {e}"))?;
@@ -92,7 +139,13 @@ pub fn run() {
             commands::set_entry_override,
             commands::set_plugin_enabled,
             commands::import_plugin_zip,
+            commands::uninstall_plugin,
             commands::get_plugins_dir,
+            commands::get_host_api_version,
+            commands::plugin_logs,
+            commands::read_plugin_log,
+            commands::open_logs_dir,
+            commands::open_plugin_dir,
             commands::scan_start,
             commands::scan_poll,
             commands::scan_cancel,
