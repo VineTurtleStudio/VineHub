@@ -73,6 +73,10 @@ pub mod method {
     pub const FILTER_TEST: &str = "filter.test";
     /// 清理超期版本副本。
     pub const VERSIONS_CLEANUP: &str = "versions.cleanup";
+    /// 列出文件夹对的版本备份文件。
+    pub const VERSIONS_LIST: &str = "versions.list";
+    /// 把版本备份还原到原始路径（可选同时还原到源）。
+    pub const VERSIONS_RESTORE: &str = "versions.restore";
     /// 应用信息（便携模式/数据目录/版本）。
     pub const APP_INFO: &str = "app.info";
     // ---- P3.3 vineCurator GUI 面覆盖 ----
@@ -430,6 +434,10 @@ pub struct ScanStartParams {
     /// 全面检测模式：取消全部大小限制，深度解码与内容级强化检查全开（慢但最彻底）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full: Option<bool>,
+    /// 哈希清单模式（`.sha256` / `.md5` / `.sfv`）：以清单中的文件为扫描目标并比对
+    /// 哈希；提供时忽略 path 与 types（对齐 CLI `-m`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<String>,
 }
 
 /// `scan.start` 的即时 result（终态响应另带 ok/bad/report）。
@@ -450,6 +458,18 @@ pub struct TransferStartParams {
     /// "copy" 或 "move"（默认 copy）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// 哈希算法："sha256" | "xxh3" | "crc32" | "md5"（默认 sha256）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub algo: Option<String>,
+    /// 冲突策略："skip" | "overwrite" | "rename"（默认 rename）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict: Option<String>,
+    /// 完美校验：写后额外复读源文件比对（默认 false）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perfect: Option<bool>,
+    /// 跳过同 size+mtime 的文件（默认 true）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_identical: Option<bool>,
 }
 
 /// `transfer.start` 的即时 result（终态响应另带 RunSummary）。
