@@ -113,7 +113,7 @@ fn list_files(root: &Path) -> BTreeSet<(String, u64)> {
                 stack.push(path);
             } else if md.is_file() {
                 let rel = path
-                    .strip_prefix(&PathBuf::from(format!(r"\\?\{}", root.display())))
+                    .strip_prefix(format!(r"\\?\{}", root.display()))
                     .map(|p| p.to_string_lossy().replace('/', "\\"))
                     .unwrap_or_else(|_| path.to_string_lossy().to_string());
                 out.insert((rel, md.len()));

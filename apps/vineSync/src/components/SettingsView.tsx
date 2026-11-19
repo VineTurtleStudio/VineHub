@@ -298,6 +298,29 @@ export default function SettingsView({ config, onSave, onToast }: Props) {
 
         <div className="setting-row">
           <div className="info">
+            <div className="t">{t("mtimeTolT")}</div>
+            <div className="d">{t("mtimeTolD")}</div>
+          </div>
+          <div className="ctl">
+            <input
+              className="input"
+              type="number"
+              min={0}
+              max={86400000}
+              value={draft.mtimeToleranceMs}
+              onChange={(e) =>
+                set(
+                  "mtimeToleranceMs",
+                  Math.min(86_400_000, Math.max(0, Math.round(Number(e.target.value) || 0))),
+                )
+              }
+            />
+            <span className="muted">ms</span>
+          </div>
+        </div>
+
+        <div className="setting-row">
+          <div className="info">
             <div className="t">{t("afterSyncT")}</div>
             <div className="d">{t("afterSyncD")}</div>
           </div>

@@ -79,8 +79,24 @@ const zh = {
   cardIdleHint: "准备好后点击「同步」，或等待定时触发",
   btnSync: "同步",
   btnPreview: "预览",
+  btnVersions: "版本",
   titleEdit: "编辑",
   titleDelete: "删除",
+  titleVersions: "浏览版本备份并还原",
+
+  // ---- 版本还原 ----
+  versionTitle: "版本备份 · {name}",
+  versionHint:
+    "选择历史版本还原。「还原到目标」撤销目标侧的删除/覆盖；「还原到目标+源」同时把文件找回源目录，下次同步以源为准传播。",
+  versionEmpty: "该文件夹对还没有版本备份。",
+  restoreDest: "还原到目标",
+  restoreDestT: "把该版本覆盖回目标侧原路径",
+  restoreSource: "还原到目标+源",
+  restoreSourceT: "同时覆盖目标侧与源侧原路径（找回数据）",
+  restoring: "还原中…",
+  btnClose: "关闭",
+  toastRestored: "已还原 {path}",
+  toastRestoreFailed: "还原失败",
 
   // ---- 预览 ----
   previewTitle: "同步预览",
@@ -168,6 +184,9 @@ const zh = {
   diffScanT: "快速扫描（差分）",
   diffScanD:
     "目标端清单改用上次成功同步的快照推导，跳过目标目录遍历，大目录预览与同步更快；代价是目标端外部手工增删在下次完整扫描前不可见，默认关闭",
+  mtimeTolT: "修改时间容差",
+  mtimeTolD:
+    "两端修改时间差在该值以内视为相同（0 = 精确比较）。FAT/部分网络盘会舍入修改时间造成重复复制，设 2000 可规避；NTFS 本地盘无需开启",
   afterSyncT: "同步后动作",
   afterSyncD: "本轮全部文件夹对同步成功（无失败、目标盘可用）后执行",
   afterSyncNone: "无",
@@ -331,8 +350,24 @@ const en: typeof zh = {
   cardIdleHint: 'Click "Sync" when ready, or wait for a scheduled trigger',
   btnSync: "Sync",
   btnPreview: "Preview",
+  btnVersions: "Versions",
   titleEdit: "Edit",
   titleDelete: "Delete",
+  titleVersions: "Browse version backups and restore",
+
+  // ---- Version restore ----
+  versionTitle: "Version backups · {name}",
+  versionHint:
+    'Pick a historical version to restore. "Restore to destination" undoes a deletion/overwrite on the backup side; "Restore to destination + source" also puts the file back into the source directory, and the next sync will propagate it from the source.',
+  versionEmpty: "No version backups for this pair yet.",
+  restoreDest: "To destination",
+  restoreDestT: "Overwrite the original path on the backup side",
+  restoreSource: "Destination + source",
+  restoreSourceT: "Overwrite the original path on both the backup and source sides (recover the data)",
+  restoring: "Restoring…",
+  btnClose: "Close",
+  toastRestored: "Restored {path}",
+  toastRestoreFailed: "Restore failed",
 
   previewTitle: "Sync preview",
   previewWarnTarget:
@@ -427,6 +462,9 @@ const en: typeof zh = {
   diffScanT: "Fast scan (differential)",
   diffScanD:
     "Derive the destination listing from the last successful sync snapshot instead of walking the destination tree; much faster previews and syncs on large trees. External manual changes on the destination stay invisible until the next full scan; off by default",
+  mtimeTolT: "Mtime tolerance",
+  mtimeTolD:
+    "Modification times within this difference are treated as equal (0 = exact). FAT / some network drives round mtimes and cause repeated copying — set 2000 to avoid it; NTFS local disks don't need it",
   afterSyncT: "After-sync action",
   afterSyncD:
     "Runs after every enabled pair syncs successfully (no failures, target available)",

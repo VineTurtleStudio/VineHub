@@ -241,6 +241,9 @@ pub fn rename_replace(from: &Path, to: &Path) -> E<()> {
 pub fn clear_readonly(path: &Path) {
     if let Ok(md) = std::fs::metadata(path) {
         let mut perms = md.permissions();
+        // 本项目仅面向 Windows；set_readonly(false) 是清除只读属性的唯一途径，
+        // Unix 下 world-writable 的顾虑不适用（对应操作应为 chmod +w）
+        #[allow(clippy::permissions_set_readonly_false)]
         perms.set_readonly(false);
         let _ = std::fs::set_permissions(path, perms);
     }

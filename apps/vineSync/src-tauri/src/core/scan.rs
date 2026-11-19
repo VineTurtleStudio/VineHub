@@ -7,6 +7,7 @@ use walkdir::WalkDir;
 pub const TEMP_SUFFIX: &str = ".vinesync.tmp";
 
 /// 扫描结果：文件清单 + 被跳过的不可访问路径
+#[derive(Default)]
 pub struct ScanOutput {
     /// `key -> FileMeta`（key 为规范化相对路径）
     pub files: BTreeMap<String, FileMeta>,
@@ -20,16 +21,6 @@ pub struct ScanOutput {
     pub case_collisions: Vec<String>,
 }
 
-impl Default for ScanOutput {
-    fn default() -> Self {
-        Self {
-            files: BTreeMap::new(),
-            skipped: Vec::new(),
-            symlinks: 0,
-            case_collisions: Vec::new(),
-        }
-    }
-}
 
 /// 从目标端扫描结果中剔除 `skipped` 覆盖的子树与文件，
 /// 防止源端不可访问的路径在镜像/保守策略下误删目标副本

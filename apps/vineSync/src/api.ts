@@ -1,5 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AppInfo, Config, FilterTestDto, LogRow, Preview, StateDto } from "./types";
+import type {
+  AppInfo,
+  Config,
+  FilterTestDto,
+  LogRow,
+  Preview,
+  RestoreResult,
+  StateDto,
+  VersionFileInfo,
+} from "./types";
 import { hubInvoke, hubTaskRequest, isHubEmbedded } from "./host-bridge";
 
 // P3.3 双模：hub iframe → host-bridge（postMessage）；独立 → 原生 invoke。
@@ -50,6 +59,27 @@ export const cleanupVersions = (pairId?: string | null) =>
       }).then((r) => r.count)
     : invoke<number>("cleanup_versions", {
         request: { pairId: pairId ?? null },
+      });
+
+// C.1 版本备份浏览与还原
+export const listVersionFiles = (pairId: string) =>
+  isHubEmbedded()
+    ? hubInvoke<{ files: VersionFileInfo[] }>("versions.list", "list_version_files", {
+        pairId,
+      }).then((r) => r.files)
+    : invoke<VersionFileInfo[]>("list_version_files", { pairId });
+
+export const restoreVersionFile = (pairId: string, verRel: string, toSource: boolean) =>
+  isHubEmbedded()
+    ? hubInvoke<RestoreResult>("versions.restore", "restore_version_file", {
+        pairId,
+        verRel,
+        toSource,
+      })
+    : invoke<RestoreResult>("restore_version_file", {
+        pairId,
+        verRel,
+        toSource,
       });
 
 export const testFilter = (include: string[], exclude: string[], path: string) =>

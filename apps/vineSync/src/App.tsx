@@ -19,6 +19,7 @@ import { formatBytes } from "./utils";
 import PairCard from "./components/PairCard";
 import PairEditor from "./components/PairEditor";
 import PreviewModal from "./components/PreviewModal";
+import VersionModal from "./components/VersionModal";
 import SettingsView from "./components/SettingsView";
 import HistoryView from "./components/HistoryView";
 import {
@@ -83,6 +84,7 @@ function AppShell() {
   const [previewPairId, setPreviewPairId] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [versionsPairId, setVersionsPairId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{
     mode: "new" | "edit";
     pair: PairConfig;
@@ -524,6 +526,7 @@ function AppShell() {
                       syncing={syncing}
                       onSync={() => void handleSync(p.id)}
                       onPreview={() => void openPreview(p.id)}
+                      onVersions={() => setVersionsPairId(p.id)}
                       onEdit={() => setEditing({ mode: "edit", pair: p })}
                       onToggle={(v) => void togglePair(p, v)}
                       onDelete={() => void removePair(p)}
@@ -584,6 +587,16 @@ function AppShell() {
           syncing={syncing}
           onCancel={() => setPreview(null)}
           onConfirm={() => void confirmPreview()}
+        />
+      )}
+
+      {versionsPairId && (
+        <VersionModal
+          pairId={versionsPairId}
+          pairName={pairs.find((p) => p.id === versionsPairId)?.name ?? versionsPairId}
+          onClose={() => setVersionsPairId(null)}
+          onToast={(kind, title, desc) => toast(kind, title, desc)}
+          onChanged={() => void refresh()}
         />
       )}
 

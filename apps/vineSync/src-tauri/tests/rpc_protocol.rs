@@ -64,7 +64,7 @@ impl Client {
         while std::time::Instant::now() < deadline {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             let Some(msg) = self.recv(remaining) else { break };
-            if msg["id"] == Value::from(id) && msg.get("method").is_none() {
+            if msg["id"] == id && msg.get("method").is_none() {
                 return Some(msg);
             }
         }
@@ -77,7 +77,7 @@ impl Client {
         while std::time::Instant::now() < deadline {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             let Some(msg) = self.recv(remaining) else { break };
-            if msg["id"] == Value::from(id) && msg.get("method").is_none() {
+            if msg["id"] == id && msg.get("method").is_none() {
                 let r = &msg["result"];
                 let is_terminal = r.get("counts").is_some()
                     || r.get("changeCount").is_some()
@@ -374,6 +374,82 @@ fn config_save_survives_stale_pair_paths() {
     let _ = std::fs::remove_dir_all(&dst);
     let _ = std::fs::remove_dir_all(&src2);
     let _ = std::fs::remove_dir_all(&dst2);
+}
+
+#[test]
+fn versions_list_and_restore_roundtrip() {
+    let src = temp_dir("ver-src");
+    let dst = temp_dir("ver-dst");
+    std::fs::create_dir_all(&src).unwrap();
+    // 手工放一份版本备份（名字用默认时间戳格式）
+    let ver_rel = "版本备份\\报告\\文档_2026-10-08_21-30-00.docx";
+    std::fs::create_dir_all(dst.join("版本备份\\报告")).unwrap();
+    std::fs::write(dst.join(ver_rel), b"old-bytes").unwrap();
+
+    let mut client = Client::spawn();
+    let pair = serde_json::json!({
+        "id": "p-ver",
+        "name": "版本测试",
+        "source": src.display().to_string(),
+        "dest": dst.display().to_string(),
+        "enabled": true,
+        "include": [],
+        "exclude": [],
+        "intervalMinutes": null
+    });
+    client.request(
+        50,
+        "config.save",
+        Some(serde_json::json!({ "config": { "copyThreads": 4, "pairs": [pair] } })),
+    );
+    let resp = client.recv_response_for(50, Duration::from_secs(10)).expect("保存配置");
+    assert!(resp.get("error").is_none(), "得到 {resp}");
+
+    // versions.list：解析出原始相对路径
+    client.request(51, "versions.list", Some(serde_json::json!({ "pairId": "p-ver" })));
+    let resp = client
+        .recv_response_for(51, Duration::from_secs(5))
+        .expect("versions.list 应有响应");
+    assert!(resp.get("error").is_none(), "得到 {resp}");
+    let files = resp["result"]["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "得到 {resp}");
+    assert_eq!(files[0]["originalRel"], "报告\\文档.docx");
+    assert_eq!(files[0]["stamp"], "2026-10-08_21-30-00");
+
+    // versions.restore：还原到目标 + 源
+    client.request(
+        52,
+        "versions.restore",
+        Some(serde_json::json!({ "pairId": "p-ver", "verRel": ver_rel, "toSource": true })),
+    );
+    let resp = client
+        .recv_response_for(52, Duration::from_secs(5))
+        .expect("versions.restore 应有响应");
+    assert!(resp.get("error").is_none(), "得到 {resp}");
+    assert_eq!(resp["result"]["originalRel"], "报告\\文档.docx");
+    assert_eq!(resp["result"]["restoredSource"], true);
+    assert_eq!(
+        std::fs::read(dst.join("报告\\文档.docx")).unwrap(),
+        b"old-bytes"
+    );
+    assert_eq!(
+        std::fs::read(src.join("报告\\文档.docx")).unwrap(),
+        b"old-bytes"
+    );
+
+    // 未知 pairId → -32602
+    client.request(
+        53,
+        "versions.list",
+        Some(serde_json::json!({ "pairId": "no-such" })),
+    );
+    let resp = client
+        .recv_response_for(53, Duration::from_secs(5))
+        .expect("未知 pairId 应报错");
+    assert_eq!(resp["error"]["code"], -32602);
+
+    let _ = std::fs::remove_dir_all(&src);
+    let _ = std::fs::remove_dir_all(&dst);
 }
 
 #[test]

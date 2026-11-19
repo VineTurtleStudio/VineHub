@@ -150,14 +150,18 @@ pub struct DiffResult {
 /// `version_on_delete`：删除策略 A 下源删除的文件是否移入版本备份（false = 直接删除）
 /// `hash_differs`：哈希校验阶段已判定「内容不同」的规范化 key 集合
 /// （大小与 mtime 都相同才进入哈希比对；比对本身由 runtime 并行执行）
+/// `mtime_tolerance_ns`：修改时间容差（纳秒），两端差在该值以内视为相同
+/// （FAT 2 秒精度 / 网络盘舍入场景防重复复制；0 = 精确比较）
 pub fn diff(
     src: &BTreeMap<String, FileMeta>,
     dst: &BTreeMap<String, FileMeta>,
     policy: DeletePolicy,
     version_on_delete: bool,
     hash_differs: &HashSet<String>,
+    mtime_tolerance_ns: i64,
 ) -> DiffResult {
     let mut out = DiffResult::default();
+    let mtime_same = |a: i64, b: i64| (a - b).abs() <= mtime_tolerance_ns;
 
     for (key, s) in src {
         match dst.get(key) {
@@ -170,7 +174,7 @@ pub fn diff(
             }),
             Some(d) => {
                 let need = s.size != d.size
-                    || s.mtime_ns != d.mtime_ns
+                    || !mtime_same(s.mtime_ns, d.mtime_ns)
                     || hash_differs.contains(key);
                 if need {
                     out.changes.push(Change {

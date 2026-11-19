@@ -50,7 +50,7 @@ pub fn start_trigger_thread(app: AppHandle) {
                 )
             };
 
-            if ticks % 60 == 0 {
+            if ticks.is_multiple_of(60) {
                 refresh_watchers(&app);
             }
 

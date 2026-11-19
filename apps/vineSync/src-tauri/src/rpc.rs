@@ -182,6 +182,8 @@ fn handle_request(state: &Arc<RpcState>, req: RpcRequest) {
         method::HISTORY_EXPORT => handle_history_export(id, req.params),
         method::FILTER_TEST => handle_filter_test(id, req.params),
         method::VERSIONS_CLEANUP => handle_versions_cleanup(state, id, req.params),
+        method::VERSIONS_LIST => handle_versions_list(state, id, req.params),
+        method::VERSIONS_RESTORE => handle_versions_restore(state, id, req.params),
         method::APP_INFO => handle_app_info(state, id),
         method::TASK_CANCEL => handle_task_cancel(state, id, req.params),
         other => RpcResponse::error(
@@ -650,6 +652,87 @@ fn handle_versions_cleanup(
         }
     }
     success(id, json!({ "count": total }))
+}
+
+fn handle_versions_list(
+    state: &Arc<RpcState>,
+    id: RequestId,
+    params: Option<Value>,
+) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct PairParams {
+        pair_id: String,
+    }
+    let params: PairParams = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let config = state.load_config();
+    let p = match config.pairs.iter().find(|p| p.id == params.pair_id).cloned() {
+        Some(p) => p,
+        None => return invalid_params(id, format!("配置中不存在同步对: {}", params.pair_id)),
+    };
+    if !crate::core::drive_available(&p.dest) {
+        return invalid_params(id, "目标盘不可用");
+    }
+    match crate::core::version::list_versions(
+        std::path::Path::new(&p.dest),
+        &config.version_timestamp_format,
+        5000,
+    ) {
+        Ok(list) => success(id, json!({ "files": list })),
+        Err(e) => RpcResponse::error(
+            Some(id),
+            RpcError::new(codes::PLUGIN_INTERNAL, format!("读取版本列表失败: {e}")),
+        ),
+    }
+}
+
+fn handle_versions_restore(
+    state: &Arc<RpcState>,
+    id: RequestId,
+    params: Option<Value>,
+) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RestoreParams {
+        pair_id: String,
+        ver_rel: String,
+        #[serde(default)]
+        to_source: bool,
+    }
+    let params: RestoreParams = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let config = state.load_config();
+    let p = match config.pairs.iter().find(|p| p.id == params.pair_id).cloned() {
+        Some(p) => p,
+        None => return invalid_params(id, format!("配置中不存在同步对: {}", params.pair_id)),
+    };
+    if !crate::core::drive_available(&p.dest) {
+        return invalid_params(id, "目标盘不可用");
+    }
+    if params.to_source && !crate::core::drive_available(&p.source) {
+        return invalid_params(id, "源盘不可用");
+    }
+    match crate::core::version::restore_version(
+        std::path::Path::new(&p.dest),
+        Some(std::path::Path::new(&p.source)),
+        &params.ver_rel,
+        params.to_source,
+        &config.version_timestamp_format,
+    ) {
+        Ok(original_rel) => success(
+            id,
+            json!({ "originalRel": original_rel, "restoredSource": params.to_source }),
+        ),
+        Err(e) => RpcResponse::error(
+            Some(id),
+            RpcError::new(codes::PLUGIN_INTERNAL, format!("还原失败: {e}")),
+        ),
+    }
 }
 
 fn handle_app_info(state: &Arc<RpcState>, id: RequestId) -> RpcResponse {

@@ -2,7 +2,7 @@
 //! 残留 tmp 对象、只读源文件、目录被文件占位。
 
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
@@ -98,7 +98,7 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
-fn save_pair(client: &mut Client, src: &PathBuf, dst: &PathBuf) {
+fn save_pair(client: &mut Client, src: &Path, dst: &Path) {
     client.request(
         1,
         "config.save",

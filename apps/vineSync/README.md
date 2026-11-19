@@ -167,6 +167,7 @@ VineTurtleStudio 项目 · 平台：Windows 10 / 11 · 技术栈：**Tauri 2 + R
   "copyThreads": 4,             // 1~16 并行复制线程数（1 = 顺序执行；旧配置缺省回填 4）
   "verifyAfterCopy": false,     // 复制后回读目标比对源哈希（深度校验，失败自动重试）
   "diffScan": false,            // 快速扫描：目标清单用上次成功同步的 file_state 快照推导，跳过目标遍历
+  "mtimeToleranceMs": 0,        // 修改时间容差（毫秒），两端差在该值以内视为相同；FAT/网络盘舍入防重复复制，0 = 精确
   "afterSyncAction": "none",    // "none" | "script" | "shutdown"（全部成功后才执行）
   "afterSyncScript": "",        // 动作为 script 时的脚本路径（.ps1/.bat/.cmd/可执行）
   "theme": "system",            // "system" | "dark" | "light"
@@ -374,6 +375,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\e2e-smoke.ps1
 - [x] 大目录性能优化（`sync_file_state` 增量快照：新旧比对仅写差异，旧表为空走整表替换，免整表 DELETE+重灌；扫描回调 last-rel 复用缓冲零分配；文件级 `rel_of` 由 filter_entry 与主循环双份合并为单份——权限/保留目录/临时文件/过滤语义测试全部保持）
 - [x] 链接与超长路径专项（符号链接/junction/硬链接剪枝行为回归锁定；`to_long_path` verbatim 根使 >260 深层目录可扫描、可复制、可清理版本备份）
 - [x] 全量回归（`cargo test` 46 项、typecheck、E2E、NSIS 安装/卸载冒烟、便携版冒烟全部通过；`.cargo/config.toml` 固定测试 4 线程——16 线程并发临时文件 I/O 触发 Defender 扫描风暴使全套测试劣化至 ~60s，4 线程稳定 ~5s）
+- [x] 版本备份还原（2026-11-19）：版本文件按原路径分组浏览 + 一键还原到目标（撤销删除/覆盖）或目标+源（找回数据）；RPC `versions.list` / `versions.restore`；时间戳可配格式按形状掩码解析（含默认格式内嵌下划线）
+- [x] 修改时间容差（2026-11-19）：`mtimeToleranceMs` 配置 + 设置页输入，FAT / 部分网络盘 mtime 舍入不再引发重复复制（0 = 精确，NTFS 本地盘无需开启）
 - [ ] 后续优化：代码签名与自动更新（需代码签名证书与更新分发服务器，外部资源就绪后进行）
 
 ## 许可

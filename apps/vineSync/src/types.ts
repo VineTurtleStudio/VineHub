@@ -45,6 +45,8 @@ export interface Config {
   versionTimestampFormat: string;
   verifyAfterCopy: boolean;
   diffScan: boolean;
+  /** 修改时间容差（毫秒），0 = 精确比较 */
+  mtimeToleranceMs: number;
 }
 
 export interface PairState {
@@ -128,6 +130,22 @@ export interface ProgressEvt {
 export interface FilterTestDto {
   matched: boolean;
   reason: string;
+}
+
+/** 版本备份中的一份历史版本 */
+export interface VersionFileInfo {
+  versionPath: string;
+  verRel: string;
+  originalRel: string;
+  stamp: string;
+  size: number;
+  mtimeUnix: number;
+}
+
+/** 版本还原结果 */
+export interface RestoreResult {
+  originalRel: string;
+  restoredSource: boolean;
 }
 
 export interface FinishedEvt {

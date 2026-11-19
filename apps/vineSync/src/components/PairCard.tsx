@@ -2,6 +2,7 @@ import type { PairConfig, PairState } from "../types";
 import { statusLabel, useI18n } from "../i18n";
 import {
   IconArrowRight,
+  IconClock,
   IconEye,
   IconPencil,
   IconSync,
@@ -14,6 +15,7 @@ interface Props {
   syncing: boolean;
   onSync: () => void;
   onPreview: () => void;
+  onVersions: () => void;
   onEdit: () => void;
   onToggle: (enabled: boolean) => void;
   onDelete: () => void;
@@ -25,6 +27,7 @@ export default function PairCard({
   syncing,
   onSync,
   onPreview,
+  onVersions,
   onEdit,
   onToggle,
   onDelete,
@@ -146,6 +149,14 @@ export default function PairCard({
           onClick={onPreview}
         >
           <IconEye width={14} height={14} /> {t("btnPreview")}
+        </button>
+        <button
+          className="btn btn-sm"
+          disabled={syncing}
+          onClick={onVersions}
+          title={t("titleVersions")}
+        >
+          <IconClock width={14} height={14} /> {t("btnVersions")}
         </button>
         <span className="spacer" />
         <button className="btn btn-ghost btn-sm" title={t("titleEdit")} onClick={onEdit}>

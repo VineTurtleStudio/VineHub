@@ -139,6 +139,8 @@ pub fn run() {
             commands::get_history,
             commands::clear_history,
             commands::cleanup_versions,
+            commands::list_version_files,
+            commands::restore_version_file,
             commands::test_filter,
             commands::export_history,
             commands::set_sync_paused,

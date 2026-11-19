@@ -97,7 +97,7 @@ impl Filter {
 pub fn is_reserved_root(rel: &str) -> bool {
     let norm = rel.replace('\\', "/");
     match norm.split('/').next() {
-        Some(first) if first == "版本备份" => true,
+        Some("版本备份") => true,
         Some(first) => {
             let lower = first.to_ascii_lowercase();
             lower == "$recycle.bin" || lower == "system volume information"
@@ -447,26 +447,56 @@ mod tests {
 
         let none: HashSet<String> = HashSet::new();
 
-        let m = diff(&src, &dst, DeletePolicy::Mirror, true, &none);
+        let m = diff(&src, &dst, DeletePolicy::Mirror, true, &none, 0);
         assert_eq!(m.changes.len(), 3);
         assert!(m.changes.iter().any(|c| c.kind == ChangeKind::Add && c.rel == "a.txt"));
         assert!(m.changes.iter().any(|c| c.kind == ChangeKind::Update && c.rel == "b.txt"));
         assert!(m.changes.iter().any(|c| c.kind == ChangeKind::Delete && c.rel == "d.txt"));
         assert_eq!(m.suppressed, 0);
 
-        let v = diff(&src, &dst, DeletePolicy::Versioned, true, &none);
+        let v = diff(&src, &dst, DeletePolicy::Versioned, true, &none, 0);
         assert_eq!(v.changes.len(), 3);
         assert!(v.changes.iter().any(|c| c.kind == ChangeKind::Versioned && c.rel == "d.txt"));
 
         // 关闭「删除时备份」：策略 A 的源删除退化为直接删除
-        let v2 = diff(&src, &dst, DeletePolicy::Versioned, false, &none);
+        let v2 = diff(&src, &dst, DeletePolicy::Versioned, false, &none, 0);
         assert!(v2.changes.iter().any(|c| c.kind == ChangeKind::Delete && c.rel == "d.txt"));
         assert!(!v2.changes.iter().any(|c| c.kind == ChangeKind::Versioned));
 
-        let a = diff(&src, &dst, DeletePolicy::AddOnly, true, &none);
+        let a = diff(&src, &dst, DeletePolicy::AddOnly, true, &none, 0);
         assert_eq!(a.changes.len(), 2);
         assert!(!a.changes.iter().any(|c| c.kind == ChangeKind::Delete));
         assert_eq!(a.suppressed, 1);
+    }
+
+    #[test]
+    fn diff_mtime_tolerance_treats_close_times_as_same() {
+        // FAT 2 秒精度场景：目标 mtime 偏差 1.5s，容差 2s 视为相同
+        let src: BTreeMap<String, FileMeta> =
+            [("f.txt", meta("f.txt", 3, 1))]
+                .iter()
+                .map(|(k, v)| (normalize_key(k), v.clone()))
+                .collect();
+        let dst: BTreeMap<String, FileMeta> =
+            [("f.txt", meta("f.txt", 3, 2))]
+                .iter()
+                .map(|(k, v)| (normalize_key(k), v.clone()))
+                .collect();
+        let none: HashSet<String> = HashSet::new();
+
+        // 容差 2s：不产生更新
+        let with = diff(&src, &dst, DeletePolicy::Mirror, true, &none, 2_000_000_000);
+        assert!(
+            !with.changes.iter().any(|c| c.kind == ChangeKind::Update),
+            "容差内不应误判更新: {:?}",
+            with.changes
+        );
+        // 容差 0（默认）：1s 偏差判更新
+        let exact = diff(&src, &dst, DeletePolicy::Mirror, true, &none, 0);
+        assert!(exact.changes.iter().any(|c| c.kind == ChangeKind::Update));
+        // 超出容差（0.5s）：判更新
+        let over = diff(&src, &dst, DeletePolicy::Mirror, true, &none, 500_000_000);
+        assert!(over.changes.iter().any(|c| c.kind == ChangeKind::Update));
     }
 
     // ---------- 复制 ----------
@@ -616,6 +646,7 @@ mod tests {
         );
         let _ = fs::set_permissions(dest.join(&rel), {
             let mut p = fs::metadata(dest.join(&rel)).unwrap().permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
             p.set_readonly(false);
             p
         });

@@ -143,6 +143,12 @@ pub(crate) fn validate_config_with_previous(
             "Copy threads must be between 1 and 16"
         ));
     }
+    if !(0..=86_400_000).contains(&config.mtime_tolerance_ms) {
+        return Err(crate::msg!(
+            "修改时间容差需在 0 ~ 86400000 毫秒（1 天）之间",
+            "Mtime tolerance must be between 0 and 86400000 ms (1 day)"
+        ));
+    }
     if config.after_sync_action == crate::model::AfterSyncAction::Script
         && config.after_sync_script.trim().is_empty()
     {
@@ -394,6 +400,88 @@ pub fn cleanup_versions(app: tauri::AppHandle, request: CleanupRequest) -> Resul
     Ok(total)
 }
 
+/// 版本还原结果
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreResultDto {
+    pub original_rel: String,
+    pub restored_source: bool,
+}
+
+fn find_pair_or_err(
+    config: &crate::model::Config,
+    pair_id: &str,
+) -> Result<crate::model::PairConfig, String> {
+    config
+        .pairs
+        .iter()
+        .find(|p| p.id == pair_id)
+        .cloned()
+        .ok_or_else(|| {
+            crate::msg!(
+                "配置中不存在同步对: {pair_id}",
+                "Pair not found in config: {pair_id}"
+            )
+        })
+}
+
+/// 列出文件夹对的版本备份（按备份时间倒序，最多 5000 条）
+#[tauri::command(async)]
+pub fn list_version_files(
+    app: tauri::AppHandle,
+    pair_id: String,
+) -> Result<Vec<crate::core::version::VersionFileInfo>, String> {
+    let config = app
+        .state::<AppCtx>()
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let p = find_pair_or_err(&config, &pair_id)?;
+    if !drive_available(&p.dest) {
+        return Err(crate::msg!("目标盘不可用", "Destination drive unavailable"));
+    }
+    version::list_versions(
+        Path::new(&p.dest),
+        &config.version_timestamp_format,
+        5000,
+    )
+}
+
+/// 还原一份版本备份到原始路径（`to_source` = 同时覆盖源文件）
+#[tauri::command(async)]
+pub fn restore_version_file(
+    app: tauri::AppHandle,
+    pair_id: String,
+    ver_rel: String,
+    to_source: bool,
+) -> Result<RestoreResultDto, String> {
+    let config = app
+        .state::<AppCtx>()
+        .config
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let p = find_pair_or_err(&config, &pair_id)?;
+    if !drive_available(&p.dest) {
+        return Err(crate::msg!("目标盘不可用", "Destination drive unavailable"));
+    }
+    if to_source && !drive_available(&p.source) {
+        return Err(crate::msg!("源盘不可用", "Source drive unavailable"));
+    }
+    let original_rel = version::restore_version(
+        Path::new(&p.dest),
+        Some(Path::new(&p.source)),
+        &ver_rel,
+        to_source,
+        &config.version_timestamp_format,
+    )?;
+    Ok(RestoreResultDto {
+        original_rel,
+        restored_source: to_source,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,60 +553,66 @@ mod tests {
         let src = std::env::temp_dir().to_string_lossy().to_string();
 
         // 目标为盘符根、源为普通目录 → 拒绝
-        let mut cfg = Config::default();
-        cfg.pairs = vec![PairConfig {
-            name: "t".into(),
-            source: src.clone(),
-            dest: "F:\\".into(),
-            ..Default::default()
-        }];
+        let cfg = Config {
+            pairs: vec![PairConfig {
+                name: "t".into(),
+                source: src.clone(),
+                dest: "F:\\".into(),
+                ..Default::default()
+            }],
+            ..Config::default()
+        };
         assert!(validate_config(&cfg).is_err());
 
         // 整盘对整盘（源也是盘符根）→ 放行
         let drive_root = format!("{}\\", &src[..3]);
+        let mut cfg = cfg;
         cfg.pairs[0].source = drive_root;
         assert!(validate_config(&cfg).is_ok());
 
         // 目标为具体子目录 → 放行
-        let mut cfg2 = Config::default();
-        cfg2.pairs = vec![PairConfig {
-            name: "t".into(),
-            source: src,
-            dest: "F:\\备份".into(),
-            ..Default::default()
-        }];
+        let cfg2 = Config {
+            pairs: vec![PairConfig {
+                name: "t".into(),
+                source: src,
+                dest: "F:\\备份".into(),
+                ..Default::default()
+            }],
+            ..Config::default()
+        };
         assert!(validate_config(&cfg2).is_ok());
     }
 
     #[test]
     fn version_keep_days_bounds_enforced() {
-        let mut cfg = Config::default();
-        cfg.version_keep_days = 0;
-        assert!(validate_config(&cfg).is_err());
-        cfg.version_keep_days = 1;
-        assert!(validate_config(&cfg).is_ok());
-        cfg.version_keep_days = 3651;
-        assert!(validate_config(&cfg).is_err());
+        let cfg = |days: u32| Config {
+            version_keep_days: days,
+            ..Config::default()
+        };
+        assert!(validate_config(&cfg(0)).is_err());
+        assert!(validate_config(&cfg(1)).is_ok());
+        assert!(validate_config(&cfg(3651)).is_err());
     }
 
     #[test]
     fn copy_threads_bounds_enforced() {
-        let mut cfg = Config::default();
-        cfg.copy_threads = 0;
-        assert!(validate_config(&cfg).is_err());
-        cfg.copy_threads = 1;
-        assert!(validate_config(&cfg).is_ok());
-        cfg.copy_threads = 17;
-        assert!(validate_config(&cfg).is_err());
+        let cfg = |threads: u32| Config {
+            copy_threads: threads,
+            ..Config::default()
+        };
+        assert!(validate_config(&cfg(0)).is_err());
+        assert!(validate_config(&cfg(1)).is_ok());
+        assert!(validate_config(&cfg(17)).is_err());
     }
 
     #[test]
     fn version_max_count_bounds_enforced() {
-        let mut cfg = Config::default();
-        cfg.version_max_count = 0; // 不限
-        assert!(validate_config(&cfg).is_ok());
-        cfg.version_max_count = 10_001;
-        assert!(validate_config(&cfg).is_err());
+        let cfg = |n: u32| Config {
+            version_max_count: n,
+            ..Config::default()
+        };
+        assert!(validate_config(&cfg(0)).is_ok()); // 不限
+        assert!(validate_config(&cfg(10_001)).is_err());
     }
 
     #[test]

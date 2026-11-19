@@ -128,6 +128,9 @@ pub struct Config {
     pub verify_after_copy: bool,
     /// 快速扫描：目标端状态以上次成功同步的 file_state 快照推导，跳过目标目录遍历
     pub diff_scan: bool,
+    /// 修改时间容差（毫秒）：两端 mtime 差在该值以内视为相同（FAT 2 秒精度 /
+    /// 部分网络盘回写舍入场景防重复复制）。0 = 精确比较
+    pub mtime_tolerance_ms: i64,
 }
 
 impl Default for Config {
@@ -152,6 +155,7 @@ impl Default for Config {
             version_timestamp_format: "%Y-%m-%d_%H-%M-%S".to_string(),
             verify_after_copy: false,
             diff_scan: false,
+            mtime_tolerance_ms: 0,
         }
     }
 }
@@ -177,6 +181,7 @@ impl Counts {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[derive(Default)]
 pub struct PairStateDto {
     pub pair_id: String,
     pub pair_name: String,
@@ -190,22 +195,6 @@ pub struct PairStateDto {
     pub message: String,
 }
 
-impl Default for PairStateDto {
-    fn default() -> Self {
-        Self {
-            pair_id: String::new(),
-            pair_name: String::new(),
-            last_sync_at: None,
-            last_status: None,
-            added: 0,
-            updated: 0,
-            deleted: 0,
-            versioned: 0,
-            failed: 0,
-            message: String::new(),
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -633,6 +633,7 @@ pub(crate) fn compute_changes(
         config.delete_policy,
         config.version_on_delete,
         &hash_differs,
+        config.mtime_tolerance_ms * 1_000_000,
     );
     Ok((src_map, dst_map, d, notes))
 }
@@ -969,8 +970,6 @@ pub(crate) fn apply_changes(
         for _ in 0..threads {
             let tx = tx.clone();
             let queue = &queue;
-            let paused = paused;
-            let cancel = cancel;
             s.spawn(move || {
                 loop {
                     if cancel.load(Ordering::SeqCst) {
@@ -1013,6 +1012,8 @@ pub(crate) fn apply_changes(
 
 // ---------- 状态与日志 ----------
 
+// 8 个参数均为同层级的状态字段，拆 struct 反而增加调用噪音；内部辅助函数
+#[allow(clippy::too_many_arguments)]
 fn record_result(
     app: &tauri::AppHandle,
     pair: &PairConfig,
