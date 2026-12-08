@@ -1,10 +1,106 @@
 use super::scan::TEMP_SUFFIX;
-use super::{ns_to_systemtime, E};
+use super::{file_digest, ns_to_systemtime, E};
 use std::path::{Path, PathBuf};
 
 /// 安全复制：写入临时文件 -> 校验大小 -> 回写源修改时间 -> 原子重命名覆盖
 pub fn safe_copy(src: &Path, dst: &Path, mtime_ns: i64) -> E<()> {
     safe_copy_hook(src, dst, mtime_ns, || Ok(()))
+}
+
+/// Perfect 校验版安全复制（借鉴 vineSeal 的 transfer.rs）：
+/// 写入时流式计算源摘要 → flush + sync_all → 回读临时文件摘要比对 →
+/// 再读一次源文件确认复制期间未被改动 → 钩子 → 原子改名。
+/// 任一步不一致都清理临时文件并报错，目标原文件保持不动。
+pub fn safe_copy_checked(
+    src: &Path,
+    dst: &Path,
+    mtime_ns: i64,
+    before_overwrite: impl FnOnce() -> E<()>,
+) -> E<()> {
+    let parent = dst.parent().ok_or_else(|| {
+        crate::msg!("目标路径没有父目录: {}", "Destination has no parent: {}", dst.display())
+    })?;
+    ensure_dir(parent)?;
+
+    let tmp = tmp_path(dst);
+    clear_tmp(&tmp)?;
+
+    let src_readonly = is_readonly(src);
+    let expected = copy_stream_with_digest(src, &tmp)?;
+
+    let tmp_size = std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
+    let src_size = std::fs::metadata(src).map(|m| m.len()).unwrap_or(u64::MAX);
+    if src_size != tmp_size {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(crate::msg!(
+            "复制校验失败（大小不一致）: {}",
+            "Copy verification failed (size mismatch): {}",
+            src.display()
+        ));
+    }
+
+    let tmp_hash = file_digest(&tmp)?;
+    if tmp_hash != expected {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(crate::msg!(
+            "写入校验失败（临时文件摘要不一致）: {}",
+            "Write verification failed (temp digest mismatch): {}",
+            src.display()
+        ));
+    }
+    let src_rehash = file_digest(src)?;
+    if src_rehash != expected {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(crate::msg!(
+            "源文件在复制期间发生变化，已放弃覆盖: {}",
+            "Source changed during copy; destination left untouched: {}",
+            src.display()
+        ));
+    }
+
+    clear_readonly(&tmp);
+    if let Err(e) = set_mtime(&tmp, mtime_ns) {
+        log::warn!("回写修改时间失败 {}: {e}", tmp.display());
+    }
+    if let Err(e) = before_overwrite() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    rename_replace(&tmp, dst)?;
+    if src_readonly {
+        set_readonly(dst);
+    }
+    Ok(())
+}
+
+/// 边读边写边算摘要，写完落盘（sync_all）后再交给校验阶段。
+fn copy_stream_with_digest(src: &Path, tmp: &Path) -> E<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+
+    let mut reader = std::fs::File::open(src).map_err(|e| {
+        crate::msg!("打开源文件失败 {}: {e}", "Failed to open source {}: {e}", src.display())
+    })?;
+    let mut writer = std::fs::File::create(tmp).map_err(|e| {
+        crate::msg!("创建临时文件失败 {}: {e}", "Failed to create temp file {}: {e}", tmp.display())
+    })?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 128 * 1024];
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| {
+            crate::msg!("读取源文件失败 {}: {e}", "Failed to read source {}: {e}", src.display())
+        })?;
+        if n == 0 {
+            break;
+        }
+        writer.write_all(&buf[..n]).map_err(|e| {
+            crate::msg!("写入临时文件失败 {}: {e}", "Failed to write temp file {}: {e}", tmp.display())
+        })?;
+        hasher.update(&buf[..n]);
+    }
+    writer.flush().map_err(|e| crate::msg!("刷新临时文件失败: {e}", "Failed to flush temp file: {e}"))?;
+    writer.sync_all().map_err(|e| crate::msg!("落盘临时文件失败: {e}", "Failed to sync temp file: {e}"))?;
+    Ok(hasher.finalize().into())
 }
 
 /// 同 `safe_copy`，但在最终覆盖目标前执行 `before_overwrite` 钩子

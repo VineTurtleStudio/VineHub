@@ -40,9 +40,186 @@ CREATE TABLE IF NOT EXISTS file_state (
     rel_path TEXT NOT NULL,
     size     INTEGER NOT NULL,
     mtime_ns INTEGER NOT NULL,
+    file_id  TEXT,
+    hash_hex TEXT,
+    hash_at  INTEGER,
     PRIMARY KEY (pair_id, rel_path)
 ) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS volumes (
+    serial         TEXT PRIMARY KEY,
+    label          TEXT NOT NULL DEFAULT '',
+    root_path      TEXT NOT NULL,
+    capacity_bytes INTEGER NOT NULL DEFAULT 0,
+    free_bytes     INTEGER NOT NULL DEFAULT 0,
+    online         INTEGER NOT NULL DEFAULT 1,
+    role           TEXT NOT NULL DEFAULT 'primary',
+    last_seen      TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS vault_roots (
+    id                TEXT PRIMARY KEY,
+    name              TEXT NOT NULL,
+    volume_id         TEXT NOT NULL DEFAULT '',
+    root_path         TEXT NOT NULL,
+    mirror_volume_id  TEXT NOT NULL DEFAULT '',
+    mirror_root_path  TEXT NOT NULL DEFAULT '',
+    include_pat       TEXT NOT NULL DEFAULT '',
+    exclude_pat       TEXT NOT NULL DEFAULT '',
+    file_count        INTEGER NOT NULL DEFAULT 0,
+    dir_count         INTEGER NOT NULL DEFAULT 0,
+    created_at        TEXT NOT NULL,
+    last_import_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS vault_nodes (
+    id                TEXT PRIMARY KEY,
+    root_id           TEXT NOT NULL,
+    parent_id         TEXT,
+    name              TEXT NOT NULL,
+    kind              TEXT NOT NULL,
+    size              INTEGER NOT NULL DEFAULT 0,
+    mtime_ns          INTEGER NOT NULL DEFAULT 0,
+    file_id           TEXT,
+    content_hash      TEXT,
+    primary_volume_id TEXT NOT NULL DEFAULT '',
+    primary_rel       TEXT NOT NULL DEFAULT '',
+    status            TEXT NOT NULL DEFAULT 'inLibrary',
+    deleted_at        TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_vault_nodes_tree ON vault_nodes(root_id, parent_id);
+CREATE TABLE IF NOT EXISTS operations (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    root_id    TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    node_id    TEXT,
+    from_path  TEXT,
+    to_path    TEXT,
+    payload    TEXT NOT NULL DEFAULT '{}',
+    status     TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    applied_at TEXT
+);
 "#;
+
+/// 文件身份与校验时间（随 file_state 一起持久化）
+#[derive(Debug, Clone, Default)]
+pub struct FileIdentity {
+    /// Windows 文件索引（卷序列号 + FileIndex），跨重命名不变
+    pub file_id: Option<u128>,
+    /// 上次校验通过时的 SHA-256 摘要
+    pub hash: Option<[u8; 32]>,
+    /// 上次校验的 Unix 秒；0 表示从未校验
+    pub hash_at: i64,
+}
+
+fn hex_to_digest(s: &str) -> Option<[u8; 32]> {
+    if s.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    let bytes = s.as_bytes();
+    for i in 0..32 {
+        let hi = (bytes[2 * i] as char).to_digit(16)? as u8;
+        let lo = (bytes[2 * i + 1] as char).to_digit(16)? as u8;
+        out[i] = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+fn digest_to_hex(d: [u8; 32]) -> String {
+    let mut s = String::with_capacity(64);
+    for b in d {
+        use std::fmt::Write as _;
+        let _ = write!(s, "{b:02x}");
+    }
+    s
+}
+
+/// 旧版 file_state 只有 (pair_id, rel_path, size, mtime_ns)，
+/// 这里补建含 file_id/hash_hex/hash_at 的表并复制数据。
+fn migrate_file_state(conn: &Connection) -> Result<(), String> {
+    let has_hash_at: bool = conn
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'file_state'")
+        .and_then(|mut st| {
+            st.query_row([], |r| {
+                let sql: String = r.get(0)?;
+                Ok(sql.contains("hash_at"))
+            })
+        })
+        .map_err(|e| crate::msg!("检查数据库版本失败: {e}", "Failed to check database version: {e}"))?;
+    if has_hash_at {
+        return Ok(());
+    }
+    let fail = |e: rusqlite::Error| crate::msg!("升级文件快照表失败: {e}", "Failed to upgrade file snapshot: {e}");
+    let tx = conn.unchecked_transaction().map_err(fail)?;
+    tx.execute_batch(
+        "ALTER TABLE file_state RENAME TO file_state_old;
+         CREATE TABLE file_state (
+             pair_id  TEXT NOT NULL,
+             rel_path TEXT NOT NULL,
+             size     INTEGER NOT NULL,
+             mtime_ns INTEGER NOT NULL,
+             file_id  TEXT,
+             hash_hex TEXT,
+             hash_at  INTEGER,
+             PRIMARY KEY (pair_id, rel_path)
+         ) WITHOUT ROWID;
+         INSERT INTO file_state (pair_id, rel_path, size, mtime_ns)
+             SELECT pair_id, rel_path, size, mtime_ns FROM file_state_old;
+         DROP TABLE file_state_old;",
+    )
+    .map_err(fail)?;
+    tx.commit().map_err(fail)?;
+    Ok(())
+}
+
+/// 旧版 vault_roots 没有镜像落点列，补列（不删数据、不改主落点）。
+fn migrate_vault_roots(conn: &Connection) -> Result<(), String> {
+    let columns: Vec<String> = conn
+        .prepare("PRAGMA table_info(vault_roots)")
+        .and_then(|mut st| {
+            st.query_map([], |r| r.get::<_, String>(1))?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .map_err(|e| crate::msg!("检查库根表结构失败: {e}", "Failed to inspect vault_roots: {e}"))?;
+    let fail = |e: rusqlite::Error| crate::msg!("升级库根表失败: {e}", "Failed to upgrade vault_roots: {e}");
+    if !columns.iter().any(|c| c == "mirror_volume_id") {
+        conn.execute("ALTER TABLE vault_roots ADD COLUMN mirror_volume_id TEXT NOT NULL DEFAULT ''", [])
+            .map_err(fail)?;
+    }
+    if !columns.iter().any(|c| c == "mirror_root_path") {
+        conn.execute("ALTER TABLE vault_roots ADD COLUMN mirror_root_path TEXT NOT NULL DEFAULT ''", [])
+            .map_err(fail)?;
+    }
+    Ok(())
+}
+
+/// 旧版 vault_nodes 没有删除时间列；补列后用对应的 delete 操作时间回填软删节点。
+/// 找不到操作时间的节点留 NULL（视为未知时间，自动过期时跳过，避免误清）。
+fn migrate_vault_nodes(conn: &Connection) -> Result<(), String> {
+    let columns: Vec<String> = conn
+        .prepare("PRAGMA table_info(vault_nodes)")
+        .and_then(|mut st| {
+            st.query_map([], |r| r.get::<_, String>(1))?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .map_err(|e| crate::msg!("检查节点表结构失败: {e}", "Failed to inspect vault_nodes: {e}"))?;
+    if columns.iter().any(|c| c == "deleted_at") {
+        return Ok(());
+    }
+    let fail = |e: rusqlite::Error| crate::msg!("升级节点表失败: {e}", "Failed to upgrade vault_nodes: {e}");
+    conn.execute("ALTER TABLE vault_nodes ADD COLUMN deleted_at TEXT", [])
+        .map_err(fail)?;
+    conn.execute(
+        "UPDATE vault_nodes SET deleted_at = (
+            SELECT created_at FROM operations
+            WHERE kind = 'delete' AND node_id = vault_nodes.id
+            ORDER BY id DESC LIMIT 1
+         ) WHERE status = 'deleted'",
+        [],
+    )
+    .map_err(fail)?;
+    Ok(())
+}
 
 pub struct NewLog {
     pub pair_id: String,
@@ -68,7 +245,113 @@ impl Db {
         let conn = Connection::open(path).map_err(|e| crate::msg!("打开数据库失败: {e}", "Failed to open database: {e}"))?;
         let _ = conn.busy_timeout(Duration::from_secs(5));
         conn.execute_batch(SCHEMA).map_err(|e| crate::msg!("初始化数据库失败: {e}", "Failed to init database: {e}"))?;
+        migrate_file_state(&conn)?;
+        migrate_vault_roots(&conn)?;
+        migrate_vault_nodes(&conn)?;
         Ok(Self { conn })
+    }
+
+    /// 供同层模块（storage::vault）复用连接；禁止在外部执行并发写事务。
+    pub(crate) fn connection(&self) -> &Connection {
+        &self.conn
+    }
+
+    /// 读取文件身份/摘要（key 为规范化相对路径）
+    pub fn load_file_identities(&self, pair_id: &str) -> Result<BTreeMap<String, FileIdentity>, String> {
+        let mut st = self
+            .conn
+            .prepare("SELECT rel_path, file_id, hash_hex, hash_at FROM file_state WHERE pair_id = ?1")
+            .map_err(|e| crate::msg!("查询文件身份失败: {e}", "Failed to query file identities: {e}"))?;
+        let rows = st
+            .query_map(params![pair_id], |row| {
+                let rel: String = row.get(0)?;
+                let file_id: Option<String> = row.get(1)?;
+                let hash_hex: Option<String> = row.get(2)?;
+                let hash_at: i64 = row.get(3).unwrap_or(0);
+                Ok((rel, file_id, hash_hex, hash_at))
+            })
+            .map_err(|e| crate::msg!("读取文件身份失败: {e}", "Failed to read file identities: {e}"))?;
+        let mut out = BTreeMap::new();
+        for r in rows {
+            let (rel, file_id, hash_hex, hash_at) =
+                r.map_err(|e| crate::msg!("读取文件身份失败: {e}", "Failed to read file identities: {e}"))?;
+            let hash = hash_hex.and_then(|s| hex_to_digest(&s));
+            out.insert(
+                crate::core::normalize_key(&rel),
+                FileIdentity {
+                    file_id: file_id.and_then(|s| u128::from_str_radix(&s, 16).ok()),
+                    hash,
+                    hash_at,
+                },
+            );
+        }
+        Ok(out)
+    }
+
+    /// 仅更新已有快照行的身份/校验列，不改变 size/mtime/rel_path。
+    pub fn save_file_identities(
+        &self,
+        pair_id: &str,
+        identities: &BTreeMap<String, FileIdentity>,
+    ) -> Result<(), String> {
+        let fail = |e: rusqlite::Error| crate::msg!("保存文件身份失败: {e}", "Failed to save file identities: {e}");
+        // 一次把 key→真实 rel_path 读进内存，避免每文件一次 SQL 查询。
+        let mut rels = std::collections::HashMap::new();
+        {
+            let mut q = self
+                .conn
+                .prepare("SELECT rel_path FROM file_state WHERE pair_id = ?1")
+                .map_err(fail)?;
+            let rows = q
+                .query_map(params![pair_id], |r| r.get::<_, String>(0))
+                .map_err(fail)?;
+            for r in rows {
+                let rel = r.map_err(fail)?;
+                rels.insert(crate::core::normalize_key(&rel), rel);
+            }
+        }
+        let tx = self.conn.unchecked_transaction().map_err(fail)?;
+        {
+            let mut st = tx
+                .prepare(
+                    "UPDATE file_state SET file_id = ?3, hash_hex = ?4, hash_at = ?5
+                     WHERE pair_id = ?1 AND rel_path = ?2",
+                )
+                .map_err(fail)?;
+            for (key, ident) in identities {
+                let Some(rel) = rels.get(key) else { continue };
+                let id = ident.file_id.map(|v| format!("{v:032x}"));
+                let hash = ident.hash.map(digest_to_hex);
+                st.execute(params![pair_id, rel, id, hash, ident.hash_at]).map_err(fail)?;
+            }
+        }
+        tx.commit().map_err(fail)?;
+        Ok(())
+    }
+
+    /// 删除旧文件夹对后重建相同源/目标路径时，把快照（含身份/摘要）迁移到新 id。
+    pub fn migrate_pair_snapshot(&self, from: &str, to: &str) -> Result<usize, String> {
+        let fail = |e: rusqlite::Error| crate::msg!("迁移文件快照失败: {e}", "Failed to migrate file snapshot: {e}");
+        let tx = self.conn.unchecked_transaction().map_err(fail)?;
+        let n = tx
+            .execute(
+                "INSERT OR REPLACE INTO file_state
+                    (pair_id, rel_path, size, mtime_ns, file_id, hash_hex, hash_at)
+                 SELECT ?2, rel_path, size, mtime_ns, file_id, hash_hex, hash_at
+                 FROM file_state WHERE pair_id = ?1",
+                params![from, to],
+            )
+            .map_err(fail)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO pair_state
+                (pair_id, pair_name, last_sync_at, last_status, added, updated, deleted, versioned, failed, message)
+             SELECT ?2, pair_name, last_sync_at, last_status, added, updated, deleted, versioned, failed, message
+             FROM pair_state WHERE pair_id = ?1",
+            params![from, to],
+        )
+        .map_err(fail)?;
+        tx.commit().map_err(fail)?;
+        Ok(n)
     }
 
     pub fn insert_log(&self, log: &NewLog) -> Result<(), String> {
@@ -401,6 +684,163 @@ mod tests {
         assert_eq!(loaded["c.txt"].rel, "C.txt");
         assert_eq!(db.file_state_count("p").unwrap(), 2, "大小写变化不应产生重复行");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_file_state_schema_is_migrated() {
+        let dir = std::env::temp_dir().join(format!("vinesync_db_legacy_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("legacy.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE file_state (
+                 pair_id TEXT NOT NULL, rel_path TEXT NOT NULL,
+                 size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL,
+                 PRIMARY KEY (pair_id, rel_path)
+             ) WITHOUT ROWID;
+             INSERT INTO file_state VALUES ('p1', 'a.txt', 3, 123);",
+        )
+        .unwrap();
+        drop(conn);
+
+        let db = Db::open(&path).unwrap();
+        let rows = db.load_file_state("p1").unwrap();
+        assert_eq!(rows.len(), 1, "旧表数据迁移后必须保留");
+        assert_eq!(rows["a.txt"].size, 3);
+        let identities = db.load_file_identities("p1").unwrap();
+        assert_eq!(identities["a.txt"].hash_at, 0, "旧行没有摘要，校验时间应为 0");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_vault_roots_schema_migrates_without_data_loss() {
+        let dir = std::env::temp_dir().join(format!(
+            "vinesync_db_migrate_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("old.db");
+        // 用旧版 schema 建库（vault_roots 无镜像列），写入一行数据
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE vault_roots (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, volume_id TEXT NOT NULL DEFAULT '',
+                    root_path TEXT NOT NULL, include_pat TEXT NOT NULL DEFAULT '',
+                    exclude_pat TEXT NOT NULL DEFAULT '', file_count INTEGER NOT NULL DEFAULT 0,
+                    dir_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+                    last_import_at TEXT NOT NULL
+                 );",
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO vault_roots (id, name, volume_id, root_path, file_count, created_at, last_import_at)
+                 VALUES ('R1', 'OldVault', 'S1', 'C:/old', 7, 't', 't')",
+                [],
+            )
+            .unwrap();
+        }
+        // 打开即迁移
+        let db = Db::open(&path).unwrap();
+        let cols: Vec<String> = db
+            .connection()
+            .prepare("PRAGMA table_info(vault_roots)")
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(1))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(cols.contains(&"mirror_volume_id".to_string()));
+        assert!(cols.contains(&"mirror_root_path".to_string()));
+        let (name, files, mir): (String, i64, String) = db
+            .connection()
+            .query_row(
+                "SELECT name, file_count, mirror_volume_id FROM vault_roots WHERE id = 'R1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(name, "OldVault");
+        assert_eq!(files, 7, "原数据不能丢");
+        assert_eq!(mir, "", "新列默认为空");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_vault_nodes_schema_migrates_deleted_at() {
+        let dir = std::env::temp_dir().join(format!(
+            "vinesync_db_migrate_nodes_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("old_nodes.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE vault_roots (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, volume_id TEXT NOT NULL DEFAULT '',
+                    root_path TEXT NOT NULL, mirror_volume_id TEXT NOT NULL DEFAULT '',
+                    mirror_root_path TEXT NOT NULL DEFAULT '', include_pat TEXT NOT NULL DEFAULT '',
+                    exclude_pat TEXT NOT NULL DEFAULT '', file_count INTEGER NOT NULL DEFAULT 0,
+                    dir_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+                    last_import_at TEXT NOT NULL
+                 );
+                 CREATE TABLE vault_nodes (
+                    id TEXT PRIMARY KEY, root_id TEXT NOT NULL, parent_id TEXT,
+                    name TEXT NOT NULL, kind TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0,
+                    mtime_ns INTEGER NOT NULL DEFAULT 0, file_id TEXT, content_hash TEXT,
+                    primary_volume_id TEXT NOT NULL DEFAULT '', primary_rel TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'inLibrary'
+                 );
+                 CREATE TABLE operations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, root_id TEXT NOT NULL, kind TEXT NOT NULL,
+                    node_id TEXT, from_path TEXT, to_path TEXT, payload TEXT NOT NULL DEFAULT '{}',
+                    status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL, applied_at TEXT
+                 );
+                 INSERT INTO vault_roots (id, name, root_path, created_at, last_import_at)
+                   VALUES ('R', 'Old', 'C:/old', 't', 't');
+                 INSERT INTO vault_nodes (id, root_id, name, kind, primary_rel, status)
+                   VALUES ('N1', 'R', 'a.txt', 'file', 'a.txt', 'deleted'),
+                          ('N2', 'R', 'b.txt', 'file', 'b.txt', 'inLibrary');
+                 INSERT INTO operations (root_id, kind, node_id, status, created_at)
+                   VALUES ('R', 'delete', 'N1', 'applied', '2020-05-05 10:00:00');",
+            )
+            .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        let cols: Vec<String> = db
+            .connection()
+            .prepare("PRAGMA table_info(vault_nodes)")
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(1))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(cols.contains(&"deleted_at".to_string()));
+        let (at, live, untouched): (String, Option<String>, i64) = db
+            .connection()
+            .query_row(
+                "SELECT n.deleted_at, o.node_id,
+                        (SELECT COUNT(*) FROM vault_nodes WHERE status = 'inLibrary')
+                 FROM vault_nodes n LEFT JOIN operations o ON o.node_id = n.id AND o.kind = 'delete'
+                 WHERE n.id = 'N1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(at, "2020-05-05 10:00:00", "软删时间由 delete 操作回填");
+        assert_eq!(live.as_deref(), Some("N1"));
+        assert_eq!(untouched, 1, "活动节点不受影响");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

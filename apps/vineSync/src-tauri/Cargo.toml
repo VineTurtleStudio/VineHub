@@ -30,6 +30,7 @@ uuid = { version = "1", features = ["v4"] }
 log = "0.4"
 thiserror = "2"
 vine-plugin-api = { workspace = true }
+windows-sys = { workspace = true }
 
 [dev-dependencies]
 # 版本备份还原测试造临时文件树

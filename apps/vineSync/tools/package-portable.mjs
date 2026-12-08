@@ -33,6 +33,29 @@ if (!exeSrc) {
   process.exit(1);
 }
 
+// 防止误把 `cargo build --release` 的产物打进便携包：
+// 该产物会把 devUrl(http://localhost:1420) 编译进上下文，而不是内嵌前端页面，
+// 用户双击后窗口直接显示「拒绝连接」。只有 `tauri build` 产出的 exe 才会内嵌 dist 资源。
+const distHtml = path.join(root, "dist", "index.html");
+if (fs.existsSync(distHtml)) {
+  const html = fs.readFileSync(distHtml, "utf8");
+  const assets = [...html.matchAll(/(?:src|href)="\/?(assets\/[^"#?]+)"/g)].map((m) =>
+    path.basename(m[1]),
+  );
+  const exeBuf = fs.readFileSync(exeSrc);
+  const missing = assets.filter((name) => !exeBuf.includes(Buffer.from(name)));
+  if (assets.length === 0 || missing.length > 0) {
+    console.error(
+      `exe 未内嵌前端页面资源${missing.length ? `（缺少 ${missing.join(", ")}）` : ""}：\n` +
+        `  ${exeSrc}\n` +
+        `这说明它可能来自 cargo build --release（会加载 http://localhost:1420，` +
+        `打开就是「拒绝连接」）。\n` +
+        `请改用: npm run tauri build -- --no-bundle`,
+    );
+    process.exit(1);
+  }
+}
+
 // 非破坏式打包：在系统临时目录组装压缩内容，只产出 zip。
 // 绝不重建/删除 dist-portable 下已有的解压目录——用户可能正从那里运行，
 // 其 portable_data 里是真实配置与 SQLite 状态。旧实现会先删掉该目录再重建，

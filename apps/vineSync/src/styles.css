@@ -590,6 +590,14 @@ body {
   border-radius: 999px;
   transition: width 0.25s ease;
 }
+.progress-fill.indeterminate {
+  width: 35%;
+  animation: progress-slide 1.2s ease-in-out infinite;
+}
+@keyframes progress-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(390%); }
+}
 .progress-text {
   font-size: 12.5px;
   color: var(--text-2);
@@ -1135,4 +1143,266 @@ td.num {
   display: flex;
   gap: 6px;
   flex: 0 0 auto;
+}
+
+/* ---- 文件库（P1+P2） ---- */
+.vault-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.page-head h1 {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.page-head p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.vault-vol-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.vault-vol {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-2);
+}
+
+.vault-vol-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vault-vol-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.vault-vol-path {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vault-vol-meta {
+  font-size: 11px;
+}
+
+.vault-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vault-form .input-row {
+  flex-wrap: wrap;
+}
+
+.vault-form select.input {
+  min-width: 140px;
+}
+
+.vault-clear {
+  margin-left: auto;
+}
+
+.vault-roots {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.vault-root-tab {
+  border: 1px solid var(--border);
+  background: var(--card-2);
+  color: var(--text-2);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.vault-root-tab.active {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.vault-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.vault-crumbs span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vault-crumb {
+  border: none;
+  background: transparent;
+  color: var(--accent-strong);
+  cursor: pointer;
+  padding: 0;
+  font-size: 12px;
+}
+
+.vault-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.vault-table th,
+.vault-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.vault-table th {
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.vault-table td:first-child svg {
+  vertical-align: -2px;
+  margin-right: 6px;
+}
+
+.vault-table tr.clickable {
+  cursor: pointer;
+}
+
+.vault-table tr.clickable:hover {
+  background: var(--accent-soft);
+}
+
+/* ---- 文件库逻辑操作与物化（P3+P4） ---- */
+.vault-table tr.vault-selected {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent-strong);
+}
+
+.vault-opbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-2);
+}
+
+.vault-selected-line {
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.vault-opbar .input-row {
+  flex-wrap: wrap;
+}
+
+.vault-opbar select.input {
+  min-width: 180px;
+  max-width: 320px;
+}
+
+.vault-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.vault-plan-summary {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.vault-ops-head {
+  margin-top: 18px;
+}
+
+/* ---- 文件库 P5/P6 ---- */
+.vault-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.vault-table input[type="checkbox"] {
+  accent-color: var(--accent-strong);
+}
+
+/* ---- 文件库镜像落点（P7） ---- */
+.vault-mirror {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-2);
+}
+
+.vault-mirror-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.vault-mirror .input-row {
+  flex-wrap: wrap;
+}
+
+.vault-mirror select.input {
+  min-width: 160px;
+}
+
+.vault-seed-msg {
+  font-size: 12px;
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

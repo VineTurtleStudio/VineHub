@@ -34,6 +34,9 @@ const CAPABILITIES: &[&str] = &[
     "filter",
     "versions",
     "info",
+    "volume",
+    "vault",
+    "materialize",
 ];
 
 struct TaskEntry {
@@ -110,6 +113,20 @@ pub fn run() -> ExitCode {
         app_dir: headless_app_dir(),
     });
 
+    // 启动时清理一次过期回收站（只清索引）；失败仅记日志，不影响协议服务
+    {
+        let keep_days = state.load_config().recycle_keep_days;
+        if let Ok(db) = open_vault_db(&state) {
+            if let Err(e) = crate::storage::vault_extras::recycle_expire(
+                db.connection(),
+                keep_days,
+                &crate::storage::vault_extras::expiry_cutoff(keep_days),
+            ) {
+                eprintln!("[vinesync] 回收站自动过期失败: {e}");
+            }
+        }
+    }
+
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
@@ -185,6 +202,34 @@ fn handle_request(state: &Arc<RpcState>, req: RpcRequest) {
         method::VERSIONS_LIST => handle_versions_list(state, id, req.params),
         method::VERSIONS_RESTORE => handle_versions_restore(state, id, req.params),
         method::APP_INFO => handle_app_info(state, id),
+        method::VOLUME_LIST => handle_volume_list(state, id),
+        method::VOLUME_PROBE => handle_volume_probe(id, req.params),
+        method::VOLUME_REGISTER => handle_volume_register(state, id, req.params),
+        method::VOLUME_UNREGISTER => handle_volume_unregister(state, id, req.params),
+        method::VAULT_STATUS => handle_vault_status(state, id),
+        method::VAULT_IMPORT => handle_vault_import(state, id, req.params),
+        method::VAULT_LIST => handle_vault_list(state, id, req.params),
+        method::VAULT_CLEAR => handle_vault_clear(state, id),
+        method::VAULT_RENAME => handle_vault_simple_op(state, id, req.params, "rename"),
+        method::VAULT_MOVE => handle_vault_simple_op(state, id, req.params, "move"),
+        method::VAULT_COPY => handle_vault_simple_op(state, id, req.params, "copy"),
+        method::VAULT_DELETE => handle_vault_simple_op(state, id, req.params, "delete"),
+        method::VAULT_UNDO => handle_vault_undo(state, id, req.params),
+        method::VAULT_OPS => handle_vault_ops(state, id, req.params),
+        method::MATERIALIZE_PREVIEW => handle_materialize_preview(state, id),
+        method::MATERIALIZE_START => handle_materialize_start(state, id),
+        method::MATERIALIZE_CANCEL => handle_materialize_cancel(state, id),
+        method::VAULT_RECONCILE => handle_vault_reconcile(state, id, req.params),
+        method::VAULT_RECONCILE_APPLY => handle_vault_reconcile_apply(state, id, req.params),
+        method::VAULT_RECYCLE_LIST => handle_vault_recycle_list(state, id, req.params),
+        method::VAULT_RECYCLE_RESTORE => handle_vault_recycle_change(state, id, req.params, "restore"),
+        method::VAULT_RECYCLE_PURGE => handle_vault_recycle_change(state, id, req.params, "purge"),
+        method::VAULT_RECYCLE_EXPIRE => handle_vault_recycle_expire(state, id),
+        method::VAULT_SEARCH => handle_vault_search(state, id, req.params),
+        method::VAULT_BATCH => handle_vault_batch(state, id, req.params),
+        method::VAULT_CAPACITY => handle_vault_capacity(state, id),
+        method::VAULT_SET_MIRROR => handle_vault_set_mirror(state, id, req.params),
+        method::VAULT_SEED_MIRROR => handle_vault_seed_mirror(state, id, req.params),
         method::TASK_CANCEL => handle_task_cancel(state, id, req.params),
         other => RpcResponse::error(
             Some(id),
@@ -325,8 +370,24 @@ fn handle_sync_preview(
             },
         );
 
-        let terminal = match runtime::compute_changes(None, &pair, &config) {
-            Ok((_src, _dst, d, notes)) => {
+        let db = crate::storage::db::Db::open(&state.app_dir.join("state.db")).ok();
+        let terminal = match match db.as_ref() {
+            Some(db) => runtime::compute_changes_ex(None, Some(db), &pair, &config),
+            None => runtime::compute_changes(None, &pair, &config).map(|(src, dst, diff, notes)| {
+                runtime::ComputeResult {
+                    src,
+                    dst,
+                    diff,
+                    notes,
+                    identities: Default::default(),
+                    hash_verified: 0,
+                    hash_equal: Default::default(),
+                }
+            }),
+        } {
+            Ok(computed) => {
+                let d = computed.diff;
+                let notes = computed.notes;
                 let mut counts = Counts::default();
                 let mut total_bytes = 0u64;
                 let mut changes = Vec::new();
@@ -336,6 +397,7 @@ fn handle_sync_preview(
                         ChangeKind::Update => counts.updated += 1,
                         ChangeKind::Delete => counts.deleted += 1,
                         ChangeKind::Versioned => counts.versioned += 1,
+                        ChangeKind::Rename => counts.updated += 1,
                     }
                     total_bytes += ch.size;
                     if changes.len() < 1000 {
@@ -413,19 +475,37 @@ fn handle_sync_start(
         );
 
         let terminal = (|| {
-            let (_src, _dst, d, _notes) = runtime::compute_changes(None, &pair, &config)?;
+            let db = crate::storage::db::Db::open(&state.app_dir.join("state.db")).ok();
+            let computed = match db.as_ref() {
+                Some(db) => runtime::compute_changes_ex(None, Some(db), &pair, &config)?,
+                None => {
+                    let (src, dst, diff, notes) = runtime::compute_changes(None, &pair, &config)?;
+                    runtime::ComputeResult {
+                        src,
+                        dst,
+                        diff,
+                        notes,
+                        identities: Default::default(),
+                        hash_verified: 0,
+                        hash_equal: Default::default(),
+                    }
+                }
+            };
+            let d = computed.diff;
             let total = d.changes.len();
+            // 扫描/哈希阶段没有细粒度事件时，至少给出阶段切换，避免 UI 长时间停在 0%。
             state.send_notification(
                 method::TASK_PROGRESS,
                 TaskProgressParams {
                     task_id: progress_task.clone(),
-                    done: 0,
-                    total: total as u64,
-                    msg: Some(format!("开始应用 {total} 项变更")),
+                    done: 1,
+                    total: (total as u64).saturating_add(1),
+                    msg: Some(format!("扫描完成，待处理 {total} 项")),
                 },
             );
             let threads = config.copy_threads.clamp(1, 16) as usize;
             let paused = AtomicBool::new(false);
+            let mut written_paths: Vec<std::path::PathBuf> = Vec::new();
             let (counts, errors) = runtime::apply_changes(
                 &pair,
                 &config,
@@ -434,19 +514,34 @@ fn handle_sync_start(
                 &paused,
                 &cancel,
                 |done, ch| {
+                    if matches!(ch.kind, ChangeKind::Add | ChangeKind::Update) {
+                        if let Some(rel) = &ch.src_rel {
+                            written_paths.push(
+                                crate::core::to_long_path(std::path::Path::new(&pair.dest)).join(rel),
+                            );
+                        }
+                    }
                     if done % 50 == 0 || done == total {
                         state.send_notification(
                             method::TASK_PROGRESS,
                             TaskProgressParams {
                                 task_id: progress_task.clone(),
-                                done: done as u64,
-                                total: total as u64,
+                                done: (done as u64).saturating_add(1),
+                                total: (total as u64).saturating_add(1),
                                 msg: Some(format!("{:?} {}", ch.kind, ch.rel)),
                             },
                         );
                     }
                 },
             );
+            if counts.failed == 0 {
+                runtime::align_verified_mtimes(&pair, &computed.src, &computed.hash_equal);
+                if let Some(db) = db.as_ref() {
+                    let _ = db.sync_file_state(&pair.id, &computed.src);
+                    let _ = db.save_file_identities(&pair.id, &computed.identities);
+                }
+                crate::core::clear_hash_cache_for(&written_paths);
+            }
             let cancelled = cancel.load(Ordering::SeqCst);
             Ok::<_, String>(json!({
                 "taskId": task,
@@ -510,6 +605,9 @@ fn handle_config_save(state: &Arc<RpcState>, id: RequestId, params: Option<Value
     let previous = state.load_config();
     if let Err(e) = crate::commands::validate_config_with_previous(&config, Some(&previous)) {
         return invalid_params(id, e);
+    }
+    if let Ok(db) = crate::storage::db::Db::open(&state.app_dir.join("state.db")) {
+        crate::commands::migrate_pair_snapshots(&previous, &config, &db);
     }
     let path = state.app_dir.join("config.json");
     if let Err(e) = crate::storage::config::save(&path, &config) {
@@ -735,6 +833,386 @@ fn handle_versions_restore(
     }
 }
 
+// ---------- 库模式（P1+P2）：卷注册与只读逻辑树 ----------
+
+fn open_vault_db(state: &RpcState) -> Result<crate::storage::db::Db, String> {
+    crate::storage::db::Db::open(&state.app_dir.join("state.db"))
+}
+
+fn handle_volume_list(state: &Arc<RpcState>, id: RequestId) -> RpcResponse {
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => {
+            return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e))
+        }
+    };
+    let mut volumes = match crate::storage::vault::list_volumes(db.connection()) {
+        Ok(v) => v,
+        Err(e) => return invalid_params(id, e),
+    };
+    for v in &mut volumes {
+        if let Ok(p) = crate::storage::vault::probe_volume(&v.root_path) {
+            v.online = p.available;
+            v.capacity_bytes = p.capacity_bytes;
+            v.free_bytes = p.free_bytes;
+        }
+    }
+    success(id, json!({ "volumes": volumes }))
+}
+
+fn handle_volume_probe(id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ProbeParams {
+        path: String,
+    }
+    let p: ProbeParams = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    match crate::storage::vault::probe_volume(p.path.trim()) {
+        Ok(probe) => success(id, probe),
+        Err(e) => RpcResponse::error(Some(id), RpcError::new(codes::PLUGIN_INTERNAL, e)),
+    }
+}
+
+fn handle_volume_register(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RegisterParams {
+        path: String,
+        #[serde(default)]
+        label: String,
+        #[serde(default)]
+        role: String,
+    }
+    let p: RegisterParams = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => {
+            return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e))
+        }
+    };
+    match crate::storage::vault::register_volume(db.connection(), p.path.trim(), &p.label, &p.role) {
+        Ok(v) => success(id, v),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+fn handle_volume_unregister(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct UnregisterParams {
+        id: String,
+    }
+    let p: UnregisterParams = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => {
+            return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e))
+        }
+    };
+    match crate::storage::vault::unregister_volume(db.connection(), &p.id) {
+        Ok(()) => success(id, json!({ "ok": true })),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+fn handle_vault_status(state: &Arc<RpcState>, id: RequestId) -> RpcResponse {
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => {
+            return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e))
+        }
+    };
+    match crate::storage::vault::status(db.connection()) {
+        Ok(s) => success(id, s),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+/// 建库扫描可能耗时数分钟，走 task 协议：先回 taskId，完成后第二响应送终态。
+fn handle_vault_import(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ImportParams {
+        name: String,
+        root_path: String,
+        volume_id: String,
+        #[serde(default)]
+        include: Vec<String>,
+        #[serde(default)]
+        exclude: Vec<String>,
+    }
+    let p: ImportParams = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    if !std::path::Path::new(&p.root_path).is_dir() {
+        return invalid_params(id, format!("目录不存在或不可读: {}", p.root_path));
+    }
+    let (task_id, _cancel) = match spawn_task(state) {
+        Ok(t) => t,
+        Err(e) => return RpcResponse::error(Some(id), e),
+    };
+    let ack = success(id.clone(), ScanStartResult { task_id: task_id.clone() });
+    let terminal_id = id;
+    let st = state.clone();
+    std::thread::spawn(move || {
+        st.send_notification(
+            method::TASK_PROGRESS,
+            TaskProgressParams {
+                task_id: task_id.clone(),
+                done: 0,
+                total: 1,
+                msg: Some("正在只读扫描目录建库…".into()),
+            },
+        );
+        let terminal = match crate::storage::db::Db::open(&st.app_dir.join("state.db")) {
+            Err(e) => json!({ "taskId": task_id, "error": e }),
+            Ok(db) => {
+                match crate::storage::vault::import_vault(
+                    db.connection(),
+                    &p.name,
+                    std::path::Path::new(&p.root_path),
+                    &p.volume_id,
+                    &p.include,
+                    &p.exclude,
+                ) {
+                    Ok(r) => json!({
+                        "taskId": task_id,
+                        "rootId": r.root_id,
+                        "files": r.files,
+                        "dirs": r.dirs,
+                        "skipped": r.skipped,
+                        "symlinks": r.symlinks,
+                        "caseCollisions": r.case_collisions,
+                    }),
+                    Err(e) => json!({ "taskId": task_id, "error": e }),
+                }
+            }
+        };
+        st.send_message(&success(terminal_id, terminal));
+        st.tasks.lock().expect("tasks lock").remove(&task_id);
+        eprintln!("[vinesync] vault.import task {task_id} finished");
+    });
+    ack
+}
+
+fn handle_vault_list(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ListParams {
+        root_id: String,
+        #[serde(default)]
+        parent_id: Option<String>,
+    }
+    let p: ListParams = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => {
+            return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e))
+        }
+    };
+    match crate::storage::vault::list_children(db.connection(), &p.root_id, p.parent_id.as_deref()) {
+        Ok(nodes) => success(id, json!({
+            "nodes": nodes,
+            "roots": crate::storage::vault::list_roots(db.connection()).unwrap_or_default(),
+        })),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+fn handle_vault_clear(state: &Arc<RpcState>, id: RequestId) -> RpcResponse {
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => {
+            return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e))
+        }
+    };
+    match crate::storage::vault::clear(db.connection()) {
+        Ok(()) => success(id, json!({ "ok": true })),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+/// P3 逻辑操作：rename/move/copy/delete 共用一套参数解析。
+fn handle_vault_simple_op(
+    state: &Arc<RpcState>,
+    id: RequestId,
+    params: Option<Value>,
+    op: &str,
+) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct OpParams {
+        /// 节点 id（vaultNode.id）
+        id: String,
+        #[serde(default)]
+        new_name: Option<String>,
+        #[serde(default)]
+        new_parent_id: Option<String>,
+    }
+    let p: OpParams = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => {
+            return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e))
+        }
+    };
+    let conn = db.connection();
+    let result = match op {
+        "rename" => {
+            let name = p.new_name.as_deref().ok_or("rename 缺少 newName");
+            match name {
+                Ok(n) => crate::storage::vault_ops::rename_node(conn, p.id.trim(), n),
+                Err(e) => Err(e.into()),
+            }
+        }
+        "move" => crate::storage::vault_ops::move_node(
+            conn,
+            p.id.trim(),
+            p.new_parent_id.as_deref(),
+            p.new_name.as_deref(),
+        ),
+        "copy" => crate::storage::vault_ops::copy_node(
+            conn,
+            p.id.trim(),
+            p.new_parent_id.as_deref(),
+            p.new_name.as_deref(),
+        ),
+        "delete" => crate::storage::vault_ops::delete_node(conn, p.id.trim()),
+        other => Err(format!("不支持的逻辑操作: {other}")),
+    };
+    match result {
+        Ok(r) => success(id, r),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+fn handle_vault_undo(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct UndoParams {
+        root_id: String,
+    }
+    let p: UndoParams = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => {
+            return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e))
+        }
+    };
+    match crate::storage::vault_ops::undo_last(db.connection(), p.root_id.trim()) {
+        Ok(r) => success(id, r),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+fn handle_vault_ops(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct OpsParams {
+        root_id: String,
+        #[serde(default)]
+        limit: Option<i64>,
+    }
+    let p: OpsParams = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => {
+            return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e))
+        }
+    };
+    match crate::storage::vault_ops::list_ops(db.connection(), p.root_id.trim(), p.limit.unwrap_or(50)) {
+        Ok(ops) => success(id, ops),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+fn handle_materialize_preview(state: &Arc<RpcState>, id: RequestId) -> RpcResponse {
+    match crate::core::materialize::preview(&state.app_dir.join("state.db")) {
+        Ok(plan) => success(id, plan),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+/// 物化可能耗时数分钟，走 task 协议：先回 taskId，完成后第二响应送终态。
+fn handle_materialize_start(state: &Arc<RpcState>, id: RequestId) -> RpcResponse {
+    let (task_id, cancel) = match spawn_task(state) {
+        Ok(t) => t,
+        Err(e) => return RpcResponse::error(Some(id), e),
+    };
+    let ack = success(id.clone(), ScanStartResult { task_id: task_id.clone() });
+    let terminal_id = id;
+    let st = state.clone();
+    let db_path = st.app_dir.join("state.db");
+    let config = st.load_config();
+    std::thread::spawn(move || {
+        st.send_notification(
+            method::TASK_PROGRESS,
+            TaskProgressParams {
+                task_id: task_id.clone(),
+                done: 0,
+                total: 1,
+                msg: Some("正在准备物化…".into()),
+            },
+        );
+        let terminal = match crate::core::materialize::execute(
+            &db_path,
+            &config,
+            &cancel,
+            |done, total, label| {
+                st.send_notification(
+                    method::TASK_PROGRESS,
+                    TaskProgressParams {
+                        task_id: task_id.clone(),
+                        done: done as u64,
+                        total: total as u64,
+                        msg: Some(label.to_string()),
+                    },
+                );
+            },
+        ) {
+            Ok(r) => serde_json::to_value(r).unwrap_or_else(|_| json!({ "error": "序列化结果失败" })),
+            Err(e) => json!({ "error": e }),
+        };
+        st.send_message(&success(terminal_id, terminal));
+        st.tasks.lock().expect("tasks lock").remove(&task_id);
+        eprintln!("[vinesync] materialize task {task_id} finished");
+    });
+    ack
+}
+
+fn handle_materialize_cancel(state: &Arc<RpcState>, id: RequestId) -> RpcResponse {
+    let tasks = state.tasks.lock().expect("tasks lock");
+    if tasks.is_empty() {
+        return invalid_params(id, "当前没有运行中的任务");
+    }
+    for task in tasks.values() {
+        task.cancel.store(true, Ordering::SeqCst);
+    }
+    success(id, json!({ "ok": true }))
+}
+
 fn handle_app_info(state: &Arc<RpcState>, id: RequestId) -> RpcResponse {
     success(
         id,
@@ -747,6 +1225,292 @@ fn handle_app_info(state: &Arc<RpcState>, id: RequestId) -> RpcResponse {
             "version": env!("CARGO_PKG_VERSION"),
         }),
     )
+}
+
+// ---- P5/P6：对账与体验项 ----
+
+/// 对账扫描可能耗时数分钟，走 task 协议。
+fn handle_vault_reconcile(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct P {
+        root_id: String,
+    }
+    let p: P = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let (task_id, cancel) = match spawn_task(state) {
+        Ok(t) => t,
+        Err(e) => return RpcResponse::error(Some(id), e),
+    };
+    let ack = success(id.clone(), ScanStartResult { task_id: task_id.clone() });
+    let terminal_id = id;
+    let st = state.clone();
+    let db_path = st.app_dir.join("state.db");
+    let root_id = p.root_id.trim().to_string();
+    std::thread::spawn(move || {
+        st.send_notification(
+            method::TASK_PROGRESS,
+            TaskProgressParams {
+                task_id: task_id.clone(),
+                done: 0,
+                total: 1,
+                msg: Some("正在扫描主落点…".into()),
+            },
+        );
+        let terminal = match crate::storage::vault_reconcile::preview_at(&db_path, &root_id) {
+            Ok(r) => serde_json::to_value(r).unwrap_or_else(|_| json!({ "error": "序列化结果失败" })),
+            Err(e) => json!({ "error": e }),
+        };
+        let _ = cancel;
+        st.send_message(&success(terminal_id, terminal));
+        st.tasks.lock().expect("tasks lock").remove(&task_id);
+        eprintln!("[vinesync] reconcile task {task_id} finished");
+    });
+    ack
+}
+
+fn handle_vault_reconcile_apply(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct P {
+        root_id: String,
+        #[serde(default)]
+        accept_added: bool,
+        #[serde(default)]
+        accept_removed: bool,
+        #[serde(default)]
+        accept_modified: bool,
+    }
+    let p: P = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e)),
+    };
+    match crate::storage::vault_reconcile::apply(
+        db.connection(),
+        &crate::storage::vault_reconcile::ReconcileApplyOptions {
+            root_id: p.root_id,
+            accept_added: p.accept_added,
+            accept_removed: p.accept_removed,
+            accept_modified: p.accept_modified,
+        },
+    ) {
+        Ok(r) => success(id, r),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+fn handle_vault_recycle_list(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct P {
+        #[serde(default)]
+        root_id: Option<String>,
+    }
+    let p: P = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e)),
+    };
+    match crate::storage::vault_extras::recycle_list(db.connection(), p.root_id.as_deref()) {
+        Ok(r) => success(id, r),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+fn handle_vault_recycle_change(state: &Arc<RpcState>, id: RequestId, params: Option<Value>, op: &str) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct P {
+        id: String,
+    }
+    let p: P = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e)),
+    };
+    let r = if op == "restore" {
+        crate::storage::vault_extras::recycle_restore(db.connection(), p.id.trim())
+    } else {
+        crate::storage::vault_extras::recycle_purge(db.connection(), p.id.trim())
+    };
+    match r {
+        Ok(n) => success(id, json!({ "affected": n })),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+fn handle_vault_recycle_expire(state: &Arc<RpcState>, id: RequestId) -> RpcResponse {
+    let keep_days = state.load_config().recycle_keep_days;
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e)),
+    };
+    match crate::storage::vault_extras::recycle_expire(
+        db.connection(),
+        keep_days,
+        &crate::storage::vault_extras::expiry_cutoff(keep_days),
+    ) {
+        Ok(r) => success(id, r),
+        Err(e) => RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e)),
+    }
+}
+
+fn handle_vault_search(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct P {
+        query: String,
+        #[serde(default)]
+        root_id: Option<String>,
+        #[serde(default)]
+        limit: Option<i64>,
+    }
+    let p: P = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e)),
+    };
+    match crate::storage::vault_extras::search(
+        db.connection(),
+        p.root_id.as_deref(),
+        &p.query,
+        p.limit.unwrap_or(100),
+    ) {
+        Ok(r) => success(id, r),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+fn handle_vault_batch(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    let p: crate::storage::vault_extras::BatchRequest =
+        match serde_json::from_value(params.unwrap_or(Value::Null)) {
+            Ok(p) => p,
+            Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+        };
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e)),
+    };
+    match crate::storage::vault_extras::batch(db.connection(), &p) {
+        Ok(r) => success(id, r),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+fn handle_vault_capacity(state: &Arc<RpcState>, id: RequestId) -> RpcResponse {
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e)),
+    };
+    match crate::storage::vault_extras::capacity(db.connection()) {
+        Ok(r) => success(id, r),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+fn handle_vault_set_mirror(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct P {
+        root_id: String,
+        #[serde(default)]
+        mirror_volume_id: String,
+        #[serde(default)]
+        mirror_root_path: String,
+    }
+    let p: P = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    let db = match open_vault_db(state) {
+        Ok(db) => db,
+        Err(e) => return RpcResponse::error(None, RpcError::new(codes::PLUGIN_INTERNAL, e)),
+    };
+    match crate::storage::vault::set_root_mirror(
+        db.connection(),
+        p.root_id.trim(),
+        p.mirror_volume_id.trim(),
+        p.mirror_root_path.trim(),
+    ) {
+        Ok(r) => success(id, r),
+        Err(e) => invalid_params(id, e),
+    }
+}
+
+/// 镜像全量初始化耗时可能数分钟，走 task 协议：先回 taskId，完成后第二响应送终态。
+fn handle_vault_seed_mirror(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct P {
+        root_id: String,
+    }
+    let p: P = match serde_json::from_value(params.unwrap_or(Value::Null)) {
+        Ok(p) => p,
+        Err(e) => return invalid_params(id, format!("参数非法: {e}")),
+    };
+    if p.root_id.trim().is_empty() {
+        return invalid_params(id, "rootId 不能为空");
+    }
+    let (task_id, cancel) = match spawn_task(state) {
+        Ok(t) => t,
+        Err(e) => return RpcResponse::error(Some(id), e),
+    };
+    let ack = success(id.clone(), ScanStartResult { task_id: task_id.clone() });
+    let terminal_id = id;
+    let st = state.clone();
+    let db_path = st.app_dir.join("state.db");
+    let config = st.load_config();
+    let root_id = p.root_id.trim().to_string();
+    std::thread::spawn(move || {
+        st.send_notification(
+            method::TASK_PROGRESS,
+            TaskProgressParams {
+                task_id: task_id.clone(),
+                done: 0,
+                total: 1,
+                msg: Some("正在准备镜像初始化…".into()),
+            },
+        );
+        let terminal = match crate::core::mirror_seed::execute(
+            &db_path,
+            &config,
+            &root_id,
+            &cancel,
+            |done, total, label| {
+                st.send_notification(
+                    method::TASK_PROGRESS,
+                    TaskProgressParams {
+                        task_id: task_id.clone(),
+                        done: done as u64,
+                        total: total as u64,
+                        msg: Some(label.to_string()),
+                    },
+                );
+            },
+        ) {
+            Ok(r) => serde_json::to_value(r).unwrap_or_else(|_| json!({ "error": "序列化结果失败" })),
+            Err(e) => json!({ "error": e }),
+        };
+        st.send_message(&success(terminal_id, terminal));
+        st.tasks.lock().expect("tasks lock").remove(&task_id);
+        eprintln!("[vinesync] seed mirror task {task_id} finished");
+    });
+    ack
 }
 
 fn handle_task_cancel(state: &Arc<RpcState>, id: RequestId, params: Option<Value>) -> RpcResponse {

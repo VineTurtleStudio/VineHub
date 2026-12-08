@@ -249,6 +249,29 @@ export default function SettingsView({ config, onSave, onToast }: Props) {
 
         <div className="setting-row">
           <div className="info">
+            <div className="t">{t("hashRotationT")}</div>
+            <div className="d">{t("hashRotationD")}</div>
+          </div>
+          <div className="ctl">
+            <input
+              className="input"
+              type="number"
+              min={0}
+              max={365}
+              value={draft.hashRotationDays}
+              onChange={(e) =>
+                set(
+                  "hashRotationDays",
+                  Math.min(365, Math.max(0, Math.round(Number(e.target.value) || 0))),
+                )
+              }
+            />
+            <span className="muted">{t("unitDays")}</span>
+          </div>
+        </div>
+
+        <div className="setting-row">
+          <div className="info">
             <div className="t">{t("copyThreadsT")}</div>
             <div className="d">{t("copyThreadsD")}</div>
           </div>
@@ -430,6 +453,26 @@ export default function SettingsView({ config, onSave, onToast }: Props) {
             >
               {cleaning ? t("btnCleaning") : t("btnCleanNow")}
             </button>
+          </div>
+        </div>
+
+        <div className="setting-row">
+          <div className="info">
+            <div className="t">{t("recycleKeepDaysT")}</div>
+            <div className="d">{t("recycleKeepDaysD")}</div>
+          </div>
+          <div className="ctl">
+            <input
+              className="input"
+              type="number"
+              min={0}
+              max={3650}
+              value={draft.recycleKeepDays ?? 30}
+              onChange={(e) =>
+                set("recycleKeepDays", Math.min(3650, Math.max(0, Number(e.target.value) || 0)))
+              }
+            />
+            <span className="muted">{t("unitDay")}</span>
           </div>
         </div>
 

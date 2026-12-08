@@ -124,13 +124,20 @@ pub struct Config {
     pub after_sync_script: String,
     /// 版本备份文件名中的时间戳格式（chrono 格式串）
     pub version_timestamp_format: String,
-    /// 复制完成后回读目标并与源比对哈希（更慢但可发现写入损坏）
+    /// 复制完成后做 Perfect 校验：写入时流式摘要 + 回读目标 + 复读源，
+    /// 任一步不一致即重试；默认开启，防止复制过程中源被改动或写入损坏。
     pub verify_after_copy: bool,
+    /// 哈希轮换天数：0 = 每轮全量（旧行为）；>0 = 每轮只校验到期文件，
+    /// 全库在该天数内覆盖一遍。默认 7 天。
+    pub hash_rotation_days: u32,
     /// 快速扫描：目标端状态以上次成功同步的 file_state 快照推导，跳过目标目录遍历
     pub diff_scan: bool,
     /// 修改时间容差（毫秒）：两端 mtime 差在该值以内视为相同（FAT 2 秒精度 /
     /// 部分网络盘回写舍入场景防重复复制）。0 = 精确比较
     pub mtime_tolerance_ms: i64,
+    /// 文件库回收站保留天数：超过该天数的软删索引自动清除（不碰磁盘文件）。
+    /// 0 = 关闭自动过期。默认 30 天。
+    pub recycle_keep_days: u32,
 }
 
 impl Default for Config {
@@ -153,9 +160,11 @@ impl Default for Config {
             after_sync_action: AfterSyncAction::None,
             after_sync_script: String::new(),
             version_timestamp_format: "%Y-%m-%d_%H-%M-%S".to_string(),
-            verify_after_copy: false,
+            verify_after_copy: true,
+            hash_rotation_days: 7,
             diff_scan: false,
             mtime_tolerance_ms: 0,
+            recycle_keep_days: 30,
         }
     }
 }
@@ -212,6 +221,8 @@ pub enum ChangeKind {
     Update,
     Delete,
     Versioned,
+    /// 目标端原子改名（源端已改名，内容未变）；不复制、不做版本备份
+    Rename,
 }
 
 #[derive(Debug, Clone, Serialize)]

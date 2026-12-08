@@ -1,5 +1,8 @@
 pub mod copy;
 pub mod filter;
+pub mod materialize;
+pub mod mirror_seed;
+pub mod rename;
 pub mod scan;
 pub mod version;
 
@@ -25,8 +28,10 @@ pub struct Change {
     pub size: u64,
     /// 源相对路径（新增/更新）
     pub src_rel: Option<String>,
-    /// 目标相对路径（更新/删除/版本备份）
+    /// 目标相对路径（更新/删除/版本备份/重命名来源）
     pub dst_rel: Option<String>,
+    /// 重命名是否为整个目录
+    pub is_dir: bool,
 }
 
 pub type E<T> = Result<T, String>;
@@ -152,12 +157,36 @@ pub struct DiffResult {
 /// （大小与 mtime 都相同才进入哈希比对；比对本身由 runtime 并行执行）
 /// `mtime_tolerance_ns`：修改时间容差（纳秒），两端差在该值以内视为相同
 /// （FAT 2 秒精度 / 网络盘舍入场景防重复复制；0 = 精确比较）
+#[allow(dead_code)] // 保留为 diff_with_verified 的简洁入口，单测仍在使用
 pub fn diff(
     src: &BTreeMap<String, FileMeta>,
     dst: &BTreeMap<String, FileMeta>,
     policy: DeletePolicy,
     version_on_delete: bool,
     hash_differs: &HashSet<String>,
+    mtime_tolerance_ns: i64,
+) -> DiffResult {
+    diff_with_verified(
+        src,
+        dst,
+        policy,
+        version_on_delete,
+        hash_differs,
+        &HashSet::new(),
+        mtime_tolerance_ns,
+    )
+}
+
+/// 与 `diff` 相同，但 `hash_equal` 中的条目即使 mtime 不同也视为一致。
+/// 用于「内容相同、时间戳不同」的手工复制/重建场景：必须以实际内容为准，
+/// 否则会把完全一样的两端当成更新再整文件复制一遍。
+pub fn diff_with_verified(
+    src: &BTreeMap<String, FileMeta>,
+    dst: &BTreeMap<String, FileMeta>,
+    policy: DeletePolicy,
+    version_on_delete: bool,
+    hash_differs: &HashSet<String>,
+    hash_equal: &HashSet<String>,
     mtime_tolerance_ns: i64,
 ) -> DiffResult {
     let mut out = DiffResult::default();
@@ -171,11 +200,12 @@ pub fn diff(
                 size: s.size,
                 src_rel: Some(s.rel.clone()),
                 dst_rel: None,
+                is_dir: false,
             }),
             Some(d) => {
                 let need = s.size != d.size
-                    || !mtime_same(s.mtime_ns, d.mtime_ns)
-                    || hash_differs.contains(key);
+                    || hash_differs.contains(key)
+                    || (!hash_equal.contains(key) && !mtime_same(s.mtime_ns, d.mtime_ns));
                 if need {
                     out.changes.push(Change {
                         kind: ChangeKind::Update,
@@ -183,6 +213,7 @@ pub fn diff(
                         size: s.size,
                         src_rel: Some(s.rel.clone()),
                         dst_rel: Some(d.rel.clone()),
+                        is_dir: false,
                     });
                 }
             }
@@ -200,6 +231,7 @@ pub fn diff(
                 size: d.size,
                 src_rel: None,
                 dst_rel: Some(d.rel.clone()),
+                is_dir: false,
             }),
             DeletePolicy::Versioned if version_on_delete => out.changes.push(Change {
                 kind: ChangeKind::Versioned,
@@ -207,6 +239,7 @@ pub fn diff(
                 size: d.size,
                 src_rel: None,
                 dst_rel: Some(d.rel.clone()),
+                is_dir: false,
             }),
             // 关闭「删除时备份」后，策略 A 的删除退化为直接删除
             DeletePolicy::Versioned => out.changes.push(Change {
@@ -215,26 +248,13 @@ pub fn diff(
                 size: d.size,
                 src_rel: None,
                 dst_rel: Some(d.rel.clone()),
+                is_dir: false,
             }),
             DeletePolicy::AddOnly => out.suppressed += 1,
         }
     }
 
     out
-}
-
-/// 流式计算文件 SHA-256（十六进制）
-pub fn file_hash(path: &Path) -> E<String> {
-    Ok(hex(&file_digest(path)?))
-}
-
-fn hex(digest: &[u8; 32]) -> String {
-    let mut s = String::with_capacity(64);
-    for b in digest {
-        use std::fmt::Write as _;
-        let _ = write!(s, "{b:02x}");
-    }
-    s
 }
 
 /// 流式计算文件 SHA-256 原始摘要（32 字节，避免逐文件生成十六进制串）
@@ -307,9 +327,15 @@ pub fn file_digest_cached(path: &Path, size: u64, mtime_ns: i64) -> E<[u8; 32]> 
     Ok(digest)
 }
 
-/// 同步写入后调用：目标内容已改变，缓存摘要立即失效
-pub fn clear_hash_cache() {
-    hash_cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
+/// 只失效本轮真正写入的路径，避免「0 变更也清空全库摘要缓存」导致下一轮重读。
+pub fn clear_hash_cache_for(paths: &[std::path::PathBuf]) {
+    if paths.is_empty() {
+        return;
+    }
+    let mut cache = hash_cache().lock().unwrap_or_else(|e| e.into_inner());
+    for p in paths {
+        cache.remove(p);
+    }
 }
 
 #[cfg(test)]
@@ -345,7 +371,7 @@ mod tests {
 
     #[test]
     fn hash_missing_file_is_error() {
-        assert!(file_hash(Path::new("Z:\\__no_such__\\x.txt")).is_err());
+        assert!(file_digest(Path::new("Z:\\__no_such__\\x.txt")).is_err());
     }
 
     #[test]

@@ -22,8 +22,10 @@ import PreviewModal from "./components/PreviewModal";
 import VersionModal from "./components/VersionModal";
 import SettingsView from "./components/SettingsView";
 import HistoryView from "./components/HistoryView";
+import VaultView from "./components/VaultView";
 import {
   IconHistory,
+  IconFolder,
   IconHome,
   IconMoon,
   IconPlus,
@@ -40,7 +42,7 @@ export default function App() {
   );
 }
 
-type Tab = "home" | "history" | "settings";
+type Tab = "home" | "vault" | "history" | "settings";
 
 interface Toast {
   id: number;
@@ -57,6 +59,12 @@ function AppShell() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [progress, setProgress] = useState<ProgressEvt | null>(null);
   const [scan, setScan] = useState<ScanProgressEvt | null>(null);
+  /** Hub iframe 模式：Tauri 事件不可用，进度来自 task.progress 轮询 */
+  const [hubProgress, setHubProgress] = useState<{
+    done: number;
+    total: number;
+    msg: string | null;
+  } | null>(null);
   const [rate, setRate] = useState({ bytesPerSec: 0, filesPerSec: 0 });
   const [scanRate, setScanRate] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -151,6 +159,9 @@ function AppShell() {
       }),
       safeListen<ProgressEvt>("sync-progress", (e) => {
         const p = e.payload;
+        // 进入复制阶段后丢弃扫描/哈希快照，否则 showScan 会一直为真、
+        // 把真正的复制进度条隐藏掉。
+        setScan(null);
         const st = rateRef.current;
         const now = performance.now();
         const dt = st.lastT ? (now - st.lastT) / 1000 : 0;
@@ -225,8 +236,11 @@ function AppShell() {
     setPreviewPairId(pairId);
     setPreviewing(true);
     setScan(null);
+    setHubProgress(null);
     try {
-      const p = await api.previewSync(pairId);
+      const p = await api.previewSync(pairId, (done, total, msg) => {
+        setHubProgress({ done, total, msg });
+      });
       if (
         p.changes.length === 0 &&
         p.errors.length === 0 &&
@@ -241,17 +255,22 @@ function AppShell() {
     } finally {
       setPreviewing(false);
       setScan(null);
+      setHubProgress(null);
     }
   };
 
   const startSync = async (pairId: string | null) => {
     setStarting(true);
+    setHubProgress(null);
     try {
-      await api.startSync(pairId);
+      await api.startSync(pairId, "manual", (done, total, msg) => {
+        setHubProgress({ done, total, msg });
+      });
     } catch (e) {
       toast("err", t("errStartSync"), String(e));
     } finally {
       setStarting(false);
+      setHubProgress(null);
     }
   };
 
@@ -348,6 +367,12 @@ function AppShell() {
             <IconHome width={15} height={15} /> {t("navHome")}
           </button>
           <button
+            className={`nav-btn ${tab === "vault" ? "active" : ""}`}
+            onClick={() => setTab("vault")}
+          >
+            <IconFolder width={15} height={15} /> {t("navVault")}
+          </button>
+          <button
             className={`nav-btn ${tab === "history" ? "active" : ""}`}
             onClick={() => setTab("history")}
           >
@@ -436,6 +461,21 @@ function AppShell() {
                   <strong style={{ fontSize: 13 }}>
                     {t("scanScanning")} · {scan.pairName}
                   </strong>
+                  <div className="progress-bar">
+                    <div
+                      className={`progress-fill${scan.total > 0 ? "" : " indeterminate"}`}
+                      style={
+                        scan.total > 0
+                          ? {
+                              width: `${Math.min(
+                                100,
+                                Math.round((scan.files / scan.total) * 100),
+                              )}%`,
+                            }
+                          : undefined
+                      }
+                    />
+                  </div>
                   <span className="progress-text">
                     {scan.phase === "source"
                       ? t("scanSource")
@@ -449,6 +489,34 @@ function AppShell() {
                     {scan.phase !== "hash" && scanRate > 0 && <> · {Math.round(scanRate)}/s</>}
                   </span>
                   <span className="progress-file">{scan.relPath}</span>
+                </div>
+              )}
+
+              {hubProgress && (
+                <div className="progress-wrap">
+                  <strong style={{ fontSize: 13 }}>{t("btnSyncing")}</strong>
+                  <div className="progress-bar">
+                    <div
+                      className="progress-fill"
+                      style={{
+                        width:
+                          hubProgress.total > 0
+                            ? `${Math.min(
+                                100,
+                                Math.round(
+                                  (hubProgress.done / hubProgress.total) * 100,
+                                ),
+                              )}%`
+                            : "0%",
+                      }}
+                    />
+                  </div>
+                  <span className="progress-text">
+                    {hubProgress.total > 0
+                      ? `${hubProgress.done} / ${hubProgress.total}`
+                      : ""}
+                  </span>
+                  <span className="progress-file">{hubProgress.msg ?? ""}</span>
                 </div>
               )}
 
@@ -535,6 +603,12 @@ function AppShell() {
                 </div>
               )}
             </>
+          )}
+
+          {tab === "vault" && (
+            <VaultView
+              onToast={(kind, title, desc) => toast(kind, title, desc)}
+            />
           )}
 
           {tab === "history" && (

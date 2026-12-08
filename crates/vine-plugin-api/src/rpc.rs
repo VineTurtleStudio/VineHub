@@ -31,6 +31,62 @@ pub mod method {
     pub const SYNC_PREVIEW: &str = "sync.preview";
     /// vineSync 执行同步。
     pub const SYNC_START: &str = "sync.start";
+    /// vineSync 列出已注册本地卷。
+    pub const VOLUME_LIST: &str = "volume.list";
+    /// vineSync 探测本地卷（只读，不落库）。
+    pub const VOLUME_PROBE: &str = "volume.probe";
+    /// vineSync 注册本地卷为在用。
+    pub const VOLUME_REGISTER: &str = "volume.register";
+    /// vineSync 注销本地卷。
+    pub const VOLUME_UNREGISTER: &str = "volume.unregister";
+    /// vineSync 库模式状态（卷/根/节点/待物化操作）。
+    pub const VAULT_STATUS: &str = "vault.status";
+    /// vineSync 从本地目录扫描建库（只读源目录）。
+    pub const VAULT_IMPORT: &str = "vault.import";
+    /// vineSync 列出库节点（按父节点分页）。
+    pub const VAULT_LIST: &str = "vault.list";
+    /// vineSync 清空逻辑库（不删磁盘文件）。
+    pub const VAULT_CLEAR: &str = "vault.clear";
+    /// vineSync 逻辑改名（只改库，不落盘）。
+    pub const VAULT_RENAME: &str = "vault.rename";
+    /// vineSync 逻辑移动（只改库，不落盘）。
+    pub const VAULT_MOVE: &str = "vault.move";
+    /// vineSync 逻辑复制（只改库，不落盘）。
+    pub const VAULT_COPY: &str = "vault.copy";
+    /// vineSync 逻辑删除（软删，不落盘）。
+    pub const VAULT_DELETE: &str = "vault.delete";
+    /// vineSync 撤销最后一条未物化的操作。
+    pub const VAULT_UNDO: &str = "vault.undo";
+    /// vineSync 操作历史。
+    pub const VAULT_OPS: &str = "vault.ops";
+    /// vineSync 预览物化计划（不落盘）。
+    pub const MATERIALIZE_PREVIEW: &str = "materialize.preview";
+    /// vineSync 执行物化（落盘）。
+    pub const MATERIALIZE_START: &str = "materialize.start";
+    /// vineSync 取消运行中的物化任务。
+    pub const MATERIALIZE_CANCEL: &str = "materialize.cancel";
+    /// vineSync 预览扫描对账差异（task 式，只读磁盘）。
+    pub const VAULT_RECONCILE: &str = "vault.reconcile";
+    /// vineSync 应用对账差异（只写逻辑库，不写用户文件）。
+    pub const VAULT_RECONCILE_APPLY: &str = "vault.reconcile.apply";
+    /// vineSync 回收站列表。
+    pub const VAULT_RECYCLE_LIST: &str = "vault.recycle.list";
+    /// vineSync 从回收站还原。
+    pub const VAULT_RECYCLE_RESTORE: &str = "vault.recycle.restore";
+    /// vineSync 彻底删除索引行（不碰磁盘）。
+    pub const VAULT_RECYCLE_PURGE: &str = "vault.recycle.purge";
+    /// vineSync 回收站自动过期（只清索引，不碰磁盘）。
+    pub const VAULT_RECYCLE_EXPIRE: &str = "vault.recycle.expire";
+    /// vineSync 搜索逻辑库。
+    pub const VAULT_SEARCH: &str = "vault.search";
+    /// vineSync 批量逻辑操作。
+    pub const VAULT_BATCH: &str = "vault.batch";
+    /// vineSync 容量面板。
+    pub const VAULT_CAPACITY: &str = "vault.capacity";
+    /// vineSync 配置/清除库根的镜像落点。
+    pub const VAULT_SET_MIRROR: &str = "vault.setMirror";
+    /// vineSync 镜像全量初始化（task 式，只写镜像目录）。
+    pub const VAULT_SEED_MIRROR: &str = "vault.seedMirror";
     /// vineCurator 建库根目录（headless 注册）。
     pub const LIBRARY_ADD_ROOT: &str = "library.addRoot";
     /// vineCurator 列出已注册根目录。

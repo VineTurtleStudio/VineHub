@@ -11,6 +11,9 @@ pub const TEMP_SUFFIX: &str = ".vinesync.tmp";
 pub struct ScanOutput {
     /// `key -> FileMeta`（key 为规范化相对路径）
     pub files: BTreeMap<String, FileMeta>,
+    /// `key -> 文件身份`（Windows: 卷序列号 + FileIndex；Unix: dev + ino）
+    /// 用于识别「改名但内容未变」，避免整目录重新复制。
+    pub ids: BTreeMap<String, u128>,
     /// 因权限不足/扫描期间被移除等原因跳过的子树根或文件（已规范化），
     /// 供目标端剔除对应副本，避免被误判为“已删除”
     pub skipped: Vec<String>,
@@ -33,6 +36,39 @@ pub fn prune_under(map: &mut BTreeMap<String, FileMeta>, skipped: &[String]) {
             k == s || (k.starts_with(s.as_str()) && k.as_bytes().get(s.len()) == Some(&b'/'))
         })
     });
+}
+
+/// 文件身份：同一卷内跨重命名不变，用于严格识别改名。
+fn file_identity(path: &Path, md: &std::fs::Metadata) -> Option<u128> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        };
+        let _ = md;
+        // std 的 file_index()/volume_serial_number() 仍是 unstable，
+        // 这里直接走 Win32 ByHandleInformation（只读句柄，不改文件）。
+        let file = std::fs::File::open(path).ok()?;
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) };
+        if ok == 0 {
+            return None;
+        }
+        let index = ((info.nFileIndexHigh as u128) << 32) | info.nFileIndexLow as u128;
+        Some(((info.dwVolumeSerialNumber as u128) << 64) | index)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let _ = path;
+        Some(((md.dev() as u128) << 64) | md.ino() as u128)
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = (path, md);
+        None
+    }
 }
 
 /// 扫描目录树，每收录一个文件回调一次 `on_file(rel_path)`（供进度上报）。
@@ -142,8 +178,31 @@ pub fn scan_with_progress(
                 continue;
             }
         }
+        if let Some(id) = file_identity(entry.path(), &md) {
+            out.ids.insert(key.clone(), id);
+        }
         out.files.insert(key, FileMeta { rel, size: md.len(), mtime_ns });
     }
     out.symlinks = symlinks.get();
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn scan_collects_file_identity() {
+        let dir = std::env::temp_dir().join(format!("vs_scan_identity_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "x").unwrap();
+        let out = super::scan_with_progress(
+            &super::super::to_long_path(&dir),
+            &super::super::filter::Filter::new(&[], &[]).unwrap(),
+            false,
+            |_| {},
+        )
+        .unwrap();
+        assert!(!out.ids.is_empty(), "扫描必须拿到文件身份，否则无法识别改名");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

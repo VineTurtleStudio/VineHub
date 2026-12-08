@@ -149,6 +149,12 @@ pub(crate) fn validate_config_with_previous(
             "Mtime tolerance must be between 0 and 86400000 ms (1 day)"
         ));
     }
+    if config.hash_rotation_days > 365 {
+        return Err(crate::msg!(
+            "哈希轮换天数需在 0 ~ 365 之间（0 = 每轮全量）",
+            "Hash rotation days must be between 0 and 365 (0 = full every run)"
+        ));
+    }
     if config.after_sync_action == crate::model::AfterSyncAction::Script
         && config.after_sync_script.trim().is_empty()
     {
@@ -316,6 +322,30 @@ pub fn get_app_info(app: tauri::AppHandle) -> AppInfoDto {
     }
 }
 
+/// 删除后重建相同「源 → 目标」路径的文件夹对：把旧快照（含文件身份/摘要）
+/// 迁到新 id，避免新对从零开始把完全一致的两端重新复制一遍。GUI 与 RPC 共用。
+pub(crate) fn migrate_pair_snapshots(
+    previous: &Config,
+    config: &Config,
+    db: &crate::storage::db::Db,
+) {
+    for cur in &config.pairs {
+        if previous.pairs.iter().any(|p| p.id == cur.id) {
+            continue;
+        }
+        for old in &previous.pairs {
+            let same = crate::core::normalize_path_str(&old.source)
+                == crate::core::normalize_path_str(&cur.source)
+                && crate::core::normalize_path_str(&old.dest)
+                    == crate::core::normalize_path_str(&cur.dest);
+            if same {
+                let _ = db.migrate_pair_snapshot(&old.id, &cur.id);
+                break;
+            }
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn save_config(app: tauri::AppHandle, config: Config) -> Result<StateDto, String> {
     let mut config = config;
@@ -331,6 +361,12 @@ pub async fn save_config(app: tauri::AppHandle, config: Config) -> Result<StateD
         .unwrap_or_else(|e| e.into_inner())
         .clone();
     validate_config_with_previous(&config, Some(&prev_config))?;
+
+    {
+        let ctx = app.state::<AppCtx>();
+        let db = ctx.db.lock().unwrap_or_else(|e| e.into_inner());
+        migrate_pair_snapshots(&prev_config, &config, &db);
+    }
 
     let config_path = app.state::<AppCtx>().config_path.clone();
     let prev_autostart;

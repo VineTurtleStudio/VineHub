@@ -1,4 +1,5 @@
 mod commands;
+mod commands_vault;
 mod core;
 mod msg;
 mod model;
@@ -115,13 +116,17 @@ pub fn run() {
                 config: Mutex::new(config),
                 db: Mutex::new(db),
                 syncer,
-                watch: trigger::WatchState::default(),
-                trigger: trigger::TriggerState::default(),
-            });
+            watch: trigger::WatchState::default(),
+            trigger: trigger::TriggerState::default(),
+        });
+        app.manage(commands_vault::MaterializeCancels {
+            lock: Mutex::new(std::collections::HashMap::new()),
+        });
 
             build_tray(app.handle())?;
             trigger::start_trigger_thread(app.handle().clone());
             trigger::refresh_watchers(app.handle());
+            commands_vault::start_recycle_expire_thread(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -144,6 +149,35 @@ pub fn run() {
             commands::test_filter,
             commands::export_history,
             commands::set_sync_paused,
+            commands_vault::volume_list,
+            commands_vault::volume_probe,
+            commands_vault::volume_register,
+            commands_vault::volume_unregister,
+            commands_vault::vault_status,
+            commands_vault::vault_import,
+            commands_vault::vault_roots,
+            commands_vault::vault_list,
+            commands_vault::vault_clear,
+            commands_vault::vault_rename,
+            commands_vault::vault_move,
+            commands_vault::vault_copy,
+            commands_vault::vault_delete,
+            commands_vault::vault_undo,
+            commands_vault::vault_ops_list,
+            commands_vault::materialize_preview,
+            commands_vault::materialize_start,
+            commands_vault::materialize_cancel,
+            commands_vault::vault_reconcile_preview,
+            commands_vault::vault_reconcile_apply,
+            commands_vault::vault_recycle_list,
+            commands_vault::vault_recycle_restore,
+            commands_vault::vault_recycle_purge,
+            commands_vault::vault_recycle_expire,
+            commands_vault::vault_search,
+            commands_vault::vault_batch,
+            commands_vault::vault_capacity,
+            commands_vault::vault_set_mirror,
+            commands_vault::vault_seed_mirror,
         ])
         .run(tauri::generate_context!())
         .expect("启动 vineSync 失败");

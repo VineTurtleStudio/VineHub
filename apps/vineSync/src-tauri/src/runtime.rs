@@ -1,7 +1,9 @@
 use crate::core::filter::Filter;
-use crate::core::{copy, diff, drive_available, scan, version, Change, DiffResult, FileMeta};
+use crate::core::{
+    copy, diff_with_verified, drive_available, rename, scan, version, Change, DiffResult, FileMeta,
+};
 use crate::model::*;
-use crate::storage::db::NewLog;
+use crate::storage::db::{Db, FileIdentity, NewLog};
 use crate::AppCtx;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -197,6 +199,7 @@ pub fn preview(app: &tauri::AppHandle, pair_id: Option<String>) -> Result<Previe
                         ChangeKind::Update => dto.counts.updated += 1,
                         ChangeKind::Delete => dto.counts.deleted += 1,
                         ChangeKind::Versioned => dto.counts.versioned += 1,
+                        ChangeKind::Rename => dto.counts.updated += 1,
                     }
                     if matches!(ch.kind, ChangeKind::Add | ChangeKind::Update) {
                         dto.total_bytes += ch.size;
@@ -431,7 +434,15 @@ fn sync_pair(
     trigger: &str,
     force_log: bool,
 ) -> Result<PairOutcome, String> {
-    let (src_map, _dst_map, d, notes) = compute_changes(Some(app), pair, config)?;
+    let computed = compute_changes_ex(Some(app), None, pair, config)?;
+    let src_map = computed.src;
+    let d = computed.diff;
+    let notes = computed.notes;
+    let identities = computed.identities;
+    // 本轮哈希轮换实际校验过的文件数：即使 0 变更也要写回 hash_at，
+    // 否则到期文件下一轮仍算到期，变成每次同步都重复全盘校验。
+    let hash_verified = computed.hash_verified;
+    let hash_equal = computed.hash_equal;
     let total = d.changes.len();
     let mut counts = Counts { skipped: d.suppressed, ..Counts::default() };
     let mut errors: Vec<String> = Vec::new();
@@ -439,11 +450,15 @@ fn sync_pair(
 
     let threads = config.copy_threads.clamp(1, 16) as usize;
     let mut bytes_done: u64 = 0;
+    let mut written_paths: Vec<std::path::PathBuf> = Vec::new();
     let paused = app.state::<AppCtx>().syncer.paused.clone();
     let (applied, errs) =
             apply_changes(pair, config, &d.changes, threads, &paused, &AtomicBool::new(false), |done, ch| {
         if matches!(ch.kind, ChangeKind::Add | ChangeKind::Update) {
             bytes_done += ch.size;
+            if let Some(rel) = &ch.src_rel {
+                written_paths.push(crate::core::to_long_path(Path::new(&pair.dest)).join(rel));
+            }
         }
         if last_emit.elapsed() >= Duration::from_millis(120) || done == total {
             last_emit = Instant::now();
@@ -467,8 +482,8 @@ fn sync_pair(
     counts.failed += applied.failed;
     errors.extend(errs);
 
-    // 目标端内容已变：哈希摘要缓存立即失效，避免后续比对用到旧摘要
-    crate::core::clear_hash_cache();
+    // 只失效本轮真正写入的路径，未变更文件的摘要缓存继续复用
+    crate::core::clear_hash_cache_for(&written_paths);
 
     // 扫描阶段被跳过的路径必须能定位：只报一个数字无法排查「文件遗漏」
     errors.extend(notes.messages());
@@ -505,11 +520,18 @@ fn sync_pair(
     let message = build_message(&counts, &errors);
     record_result(app, pair, started_at, status, &counts, trigger, &message, force_log);
 
-    if counts.failed == 0 && (counts.total_changes() > 0 || snapshot_empty(app, &pair.id)) {
+    // 内容已确认一致、只是时间戳不同的目标文件：只对齐 mtime，不复制内容。
+    // 否则每轮都会把它们当「疑似变更」强制读两遍哈希，大目录又会出现卡顿感。
+    if counts.failed == 0 {
+        align_verified_mtimes(pair, &src_map, &hash_equal);
+    }
+
+    if should_persist_snapshot(&counts, hash_verified, snapshot_empty(app, &pair.id)) {
         let ctx = app.state::<AppCtx>();
         let db = ctx.db.lock();
         if let Ok(db) = db {
             let _ = db.sync_file_state(&pair.id, &src_map);
+            let _ = db.save_file_identities(&pair.id, &identities);
         }
     }
 
@@ -521,6 +543,30 @@ pub(crate) fn compute_changes(
     pair: &PairConfig,
     config: &Config,
 ) -> Result<DiffResult3, String> {
+    let r = compute_changes_ex(app, None, pair, config)?;
+    Ok((r.src, r.dst, r.diff, r.notes))
+}
+
+/// 计算差异时的完整输出：额外带回文件身份/摘要，供同步成功后写回快照。
+pub(crate) struct ComputeResult {
+    pub src: BTreeMap<String, FileMeta>,
+    pub dst: BTreeMap<String, FileMeta>,
+    pub diff: DiffResult,
+    pub notes: ScanNotes,
+    pub identities: BTreeMap<String, FileIdentity>,
+    /// 本轮哈希轮换实际校验通过的文件数（供 0 变更时仍写回 hash_at）
+    pub hash_verified: usize,
+    /// 内容已确认一致、仅时间戳不同的条目：同步成功后对齐目标 mtime，
+    /// 避免下一轮又把它们当作「疑似变更」重复读盘
+    pub hash_equal: std::collections::HashSet<String>,
+}
+
+pub(crate) fn compute_changes_ex(
+    app: Option<&tauri::AppHandle>,
+    db_override: Option<&Db>,
+    pair: &PairConfig,
+    config: &Config,
+) -> Result<ComputeResult, String> {
     let filter = Filter::new(&pair.include, &pair.exclude)?;
     // 超长路径（>260）：根路径转 verbatim，子路径 join 继承前缀
     let src_root = crate::core::to_long_path(Path::new(&pair.source));
@@ -612,8 +658,112 @@ pub(crate) fn compute_changes(
     scan::prune_under(&mut dst_map, &src_out.skipped);
     let src_map = src_out.files;
 
-    // 哈希校验：只对「大小与 mtime 都相同」的候选并行比对，结果交给 diff
-    let hash_differs = if config.hash_verify {
+    // 上次成功快照：重命名识别与哈希轮换都依赖它。预览（无 app/db）时退化为空快照，
+    // 不会写任何状态；同步与 RPC 会传入真实 db。
+    let app_ctx = app.map(|a| a.state::<AppCtx>());
+    let db_guard = match (app_ctx.as_ref(), db_override) {
+        (Some(ctx), None) => Some(ctx.db.lock().unwrap_or_else(|e| e.into_inner())),
+        _ => None,
+    };
+    let db_ref = db_override.or(db_guard.as_deref());
+    let old_map = match db_ref {
+        Some(db) => db.load_file_state(&pair.id)?,
+        None => BTreeMap::new(),
+    };
+    let mut identities = match db_ref {
+        Some(db) => db.load_file_identities(&pair.id)?,
+        None => BTreeMap::new(),
+    };
+    // 把当前源端身份写回（保留旧摘要/校验时间），供本轮改名识别与同步后持久化。
+    for (key, id) in &src_out.ids {
+        let entry = identities.entry(key.clone()).or_default();
+        entry.file_id = Some(*id);
+        // 内容可能已变：元数据不同的文件旧摘要立即作废，交回轮换重新校验。
+        if let (Some(s), Some(om)) = (src_map.get(key), old_map.get(key)) {
+            if s.size != om.size || s.mtime_ns != om.mtime_ns {
+                entry.hash = None;
+                entry.hash_at = 0;
+            }
+        }
+    }
+
+    // 严格配对改名：身份 + 内容双重校验，失败则回退原复制路径。
+    let mut rename_plan = rename::detect_renames(
+        &src_root,
+        &dst_root,
+        &src_map,
+        &dst_map,
+        &old_map,
+        &identities,
+        &src_out.ids,
+        config,
+    );
+
+    // 跨卷镜像（如 C:→E:）文件身份必然不同，身份配对认不出整目录改名。
+    // 对残余的新增/多余路径再做一次严格内容配对：只有 SHA-256 完全一致才配对，
+    // 目录改名仍要求整棵子树一一对应，否则整批回退安全复制 + 版本备份。
+    let has_unmatched = src_map.keys().any(|k| !dst_map.contains_key(k))
+        || dst_map.keys().any(|k| !src_map.contains_key(k));
+    if has_unmatched {
+        emit_scan_full(app, pair, "hash", 0, 0, "跨卷改名内容比对…");
+    }
+    let content_plan = rename::detect_content_renames(
+        &src_root,
+        &dst_root,
+        &src_map,
+        &dst_map,
+        &rename_plan,
+        config.copy_threads.clamp(1, 16) as usize,
+    );
+    for r in content_plan.renames {
+        rename_plan.renames.push(r);
+    }
+    for k in content_plan.covered_src {
+        rename_plan.covered_src.insert(k);
+    }
+    for k in content_plan.covered_dst {
+        rename_plan.covered_dst.insert(k);
+    }
+    if rename::has_dependency(&rename_plan.renames) {
+        rename_plan = rename::RenamePlan::default();
+    }
+
+    // 哈希校验：只对「大小与 mtime 都相同」的候选比对；轮换模式下只比对到期文件。
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    // 哈希阶段承担两件事：
+    //  1) 强制内容确认：大小相同但 mtime 不同的配对，必须读内容才能避免误复制（与开关无关）；
+    //  2) 可选轮换校验：hashVerify 开启时按到期时间抽查 mtime 也相同的稳定文件。
+    let hash_out = {
+        let due = if !config.hash_verify || config.hash_rotation_days == 0 {
+            None
+        } else {
+            let days = config.hash_rotation_days as i64;
+            let mut set = std::collections::HashSet::new();
+            for (key, s) in &src_map {
+                let Some(dm) = dst_map.get(key) else { continue };
+                if s.size != dm.size || s.mtime_ns != dm.mtime_ns {
+                    continue;
+                }
+                let base = identities
+                    .get(key)
+                    .filter(|i| i.hash_at > 0)
+                    .map(|i| i.hash_at)
+                    .unwrap_or_else(|| {
+                        // 未校验过的文件按桶错峰启用：桶 0 立即到期，桶 b 在第 b 天到期。
+                        // 旧写法 `now - b 天` 会让 now-base = b*86400 < days*86400，
+                        // 所有文件永远不到期，轮换形同虚设。
+                        let bucket = rename::rotation_bucket(key, config.hash_rotation_days) as i64;
+                        now_secs - (days - bucket) * 86400
+                    });
+                if now_secs - base >= days * 86400 {
+                    set.insert(key.clone());
+                }
+            }
+            Some(set)
+        };
         hash_compare(
             app,
             pair,
@@ -622,20 +772,66 @@ pub(crate) fn compute_changes(
             &src_root,
             &dst_root,
             config.copy_threads.clamp(1, 16) as usize,
+            due.as_ref(),
+            config.hash_verify,
+            config.mtime_tolerance_ms * 1_000_000,
         )
-    } else {
-        std::collections::HashSet::new()
     };
+    let hash_verified = hash_out.verified.len();
+    for (key, digest) in hash_out.verified {
+        let e = identities.entry(key).or_default();
+        e.hash = Some(digest);
+        e.hash_at = now_secs;
+    }
+    let hash_differs = hash_out.differs;
+    let hash_equal = hash_out.equal;
 
-    let d = diff(
+    let mut d = diff_with_verified(
         &src_map,
         &dst_map,
         config.delete_policy,
         config.version_on_delete,
         &hash_differs,
+        &hash_equal,
         config.mtime_tolerance_ms * 1_000_000,
     );
-    Ok((src_map, dst_map, d, notes))
+    // 改名项不再走「新增 + 删除/版本备份」，改为目标端原子改名。
+    d.changes.retain(|c| match c.kind {
+        ChangeKind::Add => c
+            .src_rel
+            .as_deref()
+            .map(|r| !rename_plan.covered_src.contains(&normalize(r)))
+            .unwrap_or(true),
+        ChangeKind::Delete | ChangeKind::Versioned => c
+            .dst_rel
+            .as_deref()
+            .map(|r| !rename_plan.covered_dst.contains(&normalize(r)))
+            .unwrap_or(true),
+        _ => true,
+    });
+    for r in rename_plan.renames {
+        d.changes.push(Change {
+            kind: ChangeKind::Rename,
+            rel: r.to_rel.clone(),
+            size: 0,
+            src_rel: Some(r.to_rel),
+            dst_rel: Some(r.from_rel),
+            is_dir: r.is_dir,
+        });
+    }
+    Ok(ComputeResult {
+        src: src_map,
+        dst: dst_map,
+        diff: d,
+        notes,
+        identities,
+        hash_verified,
+        hash_equal,
+    })
+}
+
+fn normalize(rel: &str) -> String {
+    crate::core::normalize_key(rel)
 }
 
 /// 哈希校验阶段：对候选（大小+mtime 相同）文件并行比对两端 SHA-256。
@@ -643,6 +839,16 @@ pub(crate) fn compute_changes(
 /// 旧实现把哈希放在 `diff` 里逐文件串行执行，且不上报任何进度：几十万文件的
 /// 备份盘上，界面会长时间停在最后一次扫描路径上，看起来就是「卡住」。这里按
 /// 复制线程数分片并行，并每 200ms 上报 `phase = "hash"` 的进度。
+#[derive(Default)]
+struct HashOutcome {
+    differs: std::collections::HashSet<String>,
+    /// 内容相同但 mtime 不同的条目：diff 必须忽略时间戳差异，不能整文件复制
+    equal: std::collections::HashSet<String>,
+    /// 本轮已校验的源摘要，用于持久化轮换进度
+    verified: BTreeMap<String, [u8; 32]>,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn hash_compare(
     app: Option<&tauri::AppHandle>,
     pair: &PairConfig,
@@ -651,18 +857,34 @@ fn hash_compare(
     src_root: &Path,
     dst_root: &Path,
     threads: usize,
-) -> std::collections::HashSet<String> {
+    due: Option<&std::collections::HashSet<String>>,
+    rotation_enabled: bool,
+    mtime_tolerance_ns: i64,
+) -> HashOutcome {
     let candidates: Vec<(&String, &FileMeta, &FileMeta)> = src_map
         .iter()
         .filter_map(|(key, s)| {
-            dst_map
-                .get(key)
-                .filter(|d| s.size == d.size && s.mtime_ns == d.mtime_ns)
-                .map(|d| (key, s, d))
+            let d = dst_map.get(key)?;
+            if s.size != d.size {
+                return None;
+            }
+            let mtime_close = (s.mtime_ns - d.mtime_ns).abs() <= mtime_tolerance_ns;
+            if !mtime_close {
+                // 大小相同、时间戳不同：这是「疑似变更」，必须读内容才能决定
+                // 是真正更新还是仅仅时间戳漂移。不受 hashVerify/轮换开关影响，
+                // 否则内容一致的手工复制会被整文件重拷一遍。
+                return Some((key, s, d));
+            }
+            // 时间一致：按用户设置做轮换校验；关闭哈希时完全不读盘
+            if rotation_enabled && due.is_none_or(|set| set.contains(key)) {
+                Some((key, s, d))
+            } else {
+                None
+            }
         })
         .collect();
     if candidates.is_empty() {
-        return std::collections::HashSet::new();
+        return HashOutcome::default();
     }
 
     let total = candidates.len();
@@ -670,33 +892,41 @@ fn hash_compare(
     let chunk = total.div_ceil(shards);
     let done = std::sync::atomic::AtomicUsize::new(0);
     let differs: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let equal_paths: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let verified: Mutex<Vec<(String, [u8; 32])>> = Mutex::new(Vec::new());
     let last_emit = Mutex::new(Instant::now() - Duration::from_millis(200));
 
     std::thread::scope(|s| {
         for shard in candidates.chunks(chunk) {
             let done = &done;
             let differs = &differs;
+            let equal_paths = &equal_paths;
+            let verified = &verified;
             let last_emit = &last_emit;
             s.spawn(move || {
                 for (key, sm, dm) in shard {
-                    let equal = match (
-                        crate::core::file_digest_cached(
-                            &src_root.join(&sm.rel),
-                            sm.size,
-                            sm.mtime_ns,
-                        ),
-                        crate::core::file_digest_cached(
-                            &dst_root.join(&dm.rel),
-                            dm.size,
-                            dm.mtime_ns,
-                        ),
-                    ) {
+                    let src_digest = crate::core::file_digest_cached(
+                        &src_root.join(&sm.rel),
+                        sm.size,
+                        sm.mtime_ns,
+                    );
+                    let dst_digest = crate::core::file_digest_cached(
+                        &dst_root.join(&dm.rel),
+                        dm.size,
+                        dm.mtime_ns,
+                    );
+                    let equal = match (&src_digest, &dst_digest) {
                         (Ok(a), Ok(b)) => a == b,
                         // 任一端读不了：按「内容不同」处理（进入更新，失败会进失败计数）
                         _ => false,
                     };
                     if !equal {
                         differs.lock().unwrap_or_else(|e| e.into_inner()).push((*key).clone());
+                    } else {
+                        equal_paths.lock().unwrap_or_else(|e| e.into_inner()).push((*key).clone());
+                        if let Ok(d) = src_digest {
+                            verified.lock().unwrap_or_else(|e| e.into_inner()).push(((*key).clone(), d));
+                        }
                     }
 
                     let n = done.fetch_add(1, Ordering::Relaxed) + 1;
@@ -717,7 +947,15 @@ fn hash_compare(
         }
     });
 
-    differs.into_inner().unwrap_or_else(|e| e.into_inner()).into_iter().collect()
+    HashOutcome {
+        differs: differs.into_inner().unwrap_or_else(|e| e.into_inner()).into_iter().collect(),
+        equal: equal_paths.into_inner().unwrap_or_else(|e| e.into_inner()).into_iter().collect(),
+        verified: verified
+            .into_inner()
+            .unwrap_or_else(|e| e.into_inner())
+            .into_iter()
+            .collect(),
+    }
 }
 
 fn emit_scan(app: Option<&tauri::AppHandle>, pair: &PairConfig, phase: &str, files: u64, rel: &str) {
@@ -810,9 +1048,11 @@ fn apply_change(pair: &PairConfig, ch: &Change, config: &Config) -> Result<(), S
                 .ok_or_else(|| crate::msg!("内部错误：缺少源路径", "Internal error: missing source path"))?;
             let src = src_root.join(rel);
             let dst = dst_root.join(rel);
-            copy::safe_copy(&src, &dst, file_mtime_ns(&src))?;
+            let mtime_ns = file_mtime_ns(&src);
             if config.verify_after_copy {
-                verify_copy_hash(&src, &dst)?;
+                copy::safe_copy_checked(&src, &dst, mtime_ns, || Ok(()))?;
+            } else {
+                copy::safe_copy(&src, &dst, mtime_ns)?;
             }
             Ok(())
         }
@@ -825,26 +1065,75 @@ fn apply_change(pair: &PairConfig, ch: &Change, config: &Config) -> Result<(), S
             let dst = dst_root.join(rel);
             let mtime_ns = file_mtime_ns(&src);
             // 策略 B（纯镜像）始终不备份；A/C 受「覆盖前备份」开关控制
-            let r = if policy != DeletePolicy::Mirror && config.version_on_replace {
-                if let Some(dst_rel) = &ch.dst_rel {
-                    // 新文件先暂存并校验通过后，才把旧文件移入版本备份，最后原子改名
-                    let dst_rel = dst_rel.clone();
-                    let max_count = config.version_max_count;
-                    let ts_fmt = config.version_timestamp_format.clone();
-                    copy::safe_copy_hook(&src, &dst, mtime_ns, move || {
-                        version::move_to_version(&dst_root, &dst_rel, max_count, &ts_fmt)
-                            .map(|_| ())
-                    })
-                } else {
-                    copy::safe_copy(&src, &dst, mtime_ns)
-                }
-            } else {
-                copy::safe_copy(&src, &dst, mtime_ns)
-            };
-            if r.is_ok() && config.verify_after_copy {
-                verify_copy_hash(&src, &dst)?;
+                    if policy != DeletePolicy::Mirror && config.version_on_replace {
+                        if let Some(dst_rel) = &ch.dst_rel {
+                            // 新文件先暂存并通过 Perfect 校验，才把旧文件移入版本备份，最后原子改名
+                            let dst_rel = dst_rel.clone();
+                            let max_count = config.version_max_count;
+                            let ts_fmt = config.version_timestamp_format.clone();
+                            let hook = move || {
+                                version::move_to_version(&dst_root, &dst_rel, max_count, &ts_fmt)
+                                    .map(|_| ())
+                            };
+                            if config.verify_after_copy {
+                                copy::safe_copy_checked(&src, &dst, mtime_ns, hook)
+                            } else {
+                                copy::safe_copy_hook(&src, &dst, mtime_ns, hook)
+                            }
+                        } else if config.verify_after_copy {
+                            copy::safe_copy_checked(&src, &dst, mtime_ns, || Ok(()))
+                        } else {
+                            copy::safe_copy(&src, &dst, mtime_ns)
+                        }
+                    } else if config.verify_after_copy {
+                        copy::safe_copy_checked(&src, &dst, mtime_ns, || Ok(()))
+                    } else {
+                        copy::safe_copy(&src, &dst, mtime_ns)
+                    }
+        }
+        ChangeKind::Rename => {
+            let from_rel = ch
+                .dst_rel
+                .as_ref()
+                .ok_or_else(|| crate::msg!("内部错误：缺少改名来源", "Internal error: missing rename source"))?;
+            let to_rel = ch
+                .src_rel
+                .as_ref()
+                .ok_or_else(|| crate::msg!("内部错误：缺少改名目标", "Internal error: missing rename target"))?;
+            let from = dst_root.join(from_rel);
+            let to = dst_root.join(to_rel);
+            if !from.exists() {
+                // 上一轮已改名（重试场景），视为完成
+                return Ok(());
             }
-            r
+            if ch.is_dir && !from.is_dir() {
+                return Err(crate::msg!(
+                    "计划中的目录改名，但目标盘对应路径不是目录: {}",
+                    "Planned directory rename but destination path is not a directory: {}",
+                    from_rel
+                ));
+            }
+            if !ch.is_dir && !from.is_file() {
+                return Err(crate::msg!(
+                    "计划中的文件改名，但目标盘对应路径不是文件: {}",
+                    "Planned file rename but destination path is not a file: {}",
+                    from_rel
+                ));
+            }
+            if to.exists() || to.starts_with(&from) {
+                return Err(crate::msg!(
+                    "改名目标已存在或位于源目录内，已跳过: {} → {}",
+                    "Rename target exists or is inside the source directory; skipped: {} → {}",
+                    from_rel,
+                    to_rel
+                ));
+            }
+            if let Some(parent) = to.parent() {
+                copy::ensure_dir(parent)?;
+            }
+            std::fs::rename(&from, &to).map_err(|e| {
+                crate::msg!("改名失败 {from_rel} → {to_rel}: {e}", "Rename failed {from_rel} → {to_rel}: {e}")
+            })
         }
         ChangeKind::Delete => {
             let dst_rel = ch
@@ -867,24 +1156,6 @@ fn apply_change(pair: &PairConfig, ch: &Change, config: &Config) -> Result<(), S
                 .map(|_| ())
         }
     }
-}
-
-/// 深度校验：回读源与目标并比对哈希（失败进入重试）
-fn verify_copy_hash(src: &Path, dst: &Path) -> Result<(), String> {
-    let h1 = crate::core::file_hash(src).map_err(|e| {
-        crate::msg!("深度校验读取源文件失败: {e}", "Deep verify: read source failed: {e}")
-    })?;
-    let h2 = crate::core::file_hash(dst).map_err(|e| {
-        crate::msg!("深度校验读取目标文件失败: {e}", "Deep verify: read destination failed: {e}")
-    })?;
-    if h1 != h2 {
-        return Err(crate::msg!(
-            "深度校验失败（目标与源哈希不一致）: {}",
-            "Deep verify failed (hash mismatch): {}",
-            dst.display()
-        ));
-    }
-    Ok(())
 }
 
 fn file_mtime_ns(src: &Path) -> i64 {
@@ -919,6 +1190,8 @@ fn bump_kind(counts: &mut Counts, kind: ChangeKind) {
         ChangeKind::Update => counts.updated += 1,
         ChangeKind::Delete => counts.deleted += 1,
         ChangeKind::Versioned => counts.versioned += 1,
+        // 改名不产生数据传输，归入「更新」计数以便历史/卡片保持一致
+        ChangeKind::Rename => counts.updated += 1,
     }
 }
 
@@ -944,9 +1217,33 @@ pub(crate) fn apply_changes(
 ) -> (Counts, Vec<String>) {
     let mut counts = Counts::default();
     let mut errors: Vec<String> = Vec::new();
+    let mut done = 0usize;
 
-    if threads <= 1 || changes.len() < threads * 2 {
-        for (i, ch) in changes.iter().enumerate() {
+    // 改名先行且串行：同批 Add 若先创建了新的目标目录，整目录改名就会因
+    // 「目标已存在」失败，退化成重新复制整棵子树。先做改名即可避开竞态。
+    for ch in changes.iter().filter(|c| c.kind == ChangeKind::Rename) {
+        if cancel.load(Ordering::SeqCst) {
+            return (counts, errors);
+        }
+        wait_while_paused(paused);
+        match apply_change_retry(pair, ch, config) {
+            Ok(()) => bump_kind(&mut counts, ch.kind),
+            Err(e) => {
+                counts.failed += 1;
+                errors.push(format!("{}：{e}", ch.rel));
+            }
+        }
+        done += 1;
+        on_progress(done, ch);
+    }
+
+    let rest: Vec<&Change> = changes.iter().filter(|c| c.kind != ChangeKind::Rename).collect();
+    if rest.is_empty() || cancel.load(Ordering::SeqCst) {
+        return (counts, errors);
+    }
+
+    if threads <= 1 || rest.len() < threads * 2 {
+        for ch in rest {
             if cancel.load(Ordering::SeqCst) {
                 break;
             }
@@ -958,15 +1255,17 @@ pub(crate) fn apply_changes(
                     errors.push(format!("{}：{e}", ch.rel));
                 }
             }
-            on_progress(i + 1, ch);
+            done += 1;
+            on_progress(done, ch);
         }
         return (counts, errors);
     }
 
-    let queue: Mutex<VecDeque<usize>> = Mutex::new((0..changes.len()).collect());
+    let queue: Mutex<VecDeque<usize>> = Mutex::new((0..rest.len()).collect());
     let (tx, rx) = channel::<(usize, Result<(), String>)>();
 
-    let (counts, errors) = std::thread::scope(|s| {
+    let (io_counts, io_errors) = std::thread::scope(|s| {
+        let rest = &rest;
         for _ in 0..threads {
             let tx = tx.clone();
             let queue = &queue;
@@ -981,7 +1280,7 @@ pub(crate) fn apply_changes(
                     };
                     let Some(idx) = idx else { break };
                     wait_while_paused(paused);
-                    let r = apply_change_retry(pair, &changes[idx], config);
+                    let r = apply_change_retry(pair, rest[idx], config);
                     if tx.send((idx, r)).is_err() {
                         break;
                     }
@@ -992,10 +1291,8 @@ pub(crate) fn apply_changes(
 
         let mut counts = Counts::default();
         let mut errors: Vec<String> = Vec::new();
-        let mut done = 0usize;
         for (idx, result) in rx {
-            done += 1;
-            let ch = &changes[idx];
+            let ch = rest[idx];
             match result {
                 Ok(()) => bump_kind(&mut counts, ch.kind),
                 Err(e) => {
@@ -1003,10 +1300,18 @@ pub(crate) fn apply_changes(
                     errors.push(format!("{}：{e}", ch.rel));
                 }
             }
+            done += 1;
             on_progress(done, ch);
         }
         (counts, errors)
     });
+    counts.added += io_counts.added;
+    counts.updated += io_counts.updated;
+    counts.deleted += io_counts.deleted;
+    counts.versioned += io_counts.versioned;
+    counts.skipped += io_counts.skipped;
+    counts.failed += io_counts.failed;
+    errors.extend(io_errors);
     (counts, errors)
 }
 
@@ -1059,6 +1364,33 @@ fn record_result(
             message: message.to_string(),
         });
     }
+}
+
+/// 内容比对已确认两端一致、仅 mtime 不同的目标文件：只把时间戳对齐到源。
+/// 不改内容、不进版本备份；失败（只读/占用）就跳过，下一轮仍会做强制内容确认。
+pub(crate) fn align_verified_mtimes(
+    pair: &PairConfig,
+    src: &BTreeMap<String, FileMeta>,
+    keys: &std::collections::HashSet<String>,
+) {
+    if keys.is_empty() {
+        return;
+    }
+    let dst_root = crate::core::to_long_path(Path::new(&pair.dest));
+    for key in keys {
+        let Some(meta) = src.get(key) else { continue };
+        let dst = dst_root.join(&meta.rel);
+        if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&dst) {
+            let _ = f.set_modified(crate::core::ns_to_systemtime(meta.mtime_ns));
+        }
+    }
+}
+
+/// 快照写回判定：成功同步且「有变更 / 本轮校验了哈希 / 首次快照」时才写。
+/// 0 变更但哈希轮换校验过文件也必须写回 hash_at，否则到期文件每轮重复校验。
+fn should_persist_snapshot(counts: &Counts, hash_verified: usize, snapshot_empty: bool) -> bool {
+    counts.failed == 0
+        && (counts.total_changes() > 0 || hash_verified > 0 || snapshot_empty)
 }
 
 fn snapshot_empty(app: &tauri::AppHandle, pair_id: &str) -> bool {
@@ -1114,6 +1446,20 @@ fn notify_finish(app: &tauri::AppHandle, config: &Config, evt: &FinishedEvt) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn zero_change_hash_rotation_still_persists_snapshot() {
+        let clean = Counts::default();
+        // 0 变更 + 本轮校验过哈希：必须写回 hash_at
+        assert!(should_persist_snapshot(&clean, 3, false));
+        // 0 变更且没校验哈希、已有快照：无需写库
+        assert!(!should_persist_snapshot(&clean, 0, false));
+        // 首次同步即使是 0 变更也要建立快照
+        assert!(should_persist_snapshot(&clean, 0, true));
+        // 有失败时不写回快照，避免把未落盘的状态当成成功基线
+        let failed = Counts { failed: 1, added: 1, ..Counts::default() };
+        assert!(!should_persist_snapshot(&failed, 3, true));
+    }
+
     fn tmp_pair(name: &str) -> (std::path::PathBuf, std::path::PathBuf, PairConfig) {
         let base = std::env::temp_dir().join(format!("vs_apply_{name}_{}", std::process::id()));
         let src = base.join("src");
@@ -1136,6 +1482,7 @@ mod tests {
             size: 0,
             src_rel: Some(rel.to_string()),
             dst_rel: None,
+            is_dir: false,
         }
     }
 
@@ -1171,8 +1518,8 @@ mod tests {
             );
         }
 
-        let differs = hash_compare(None, &pair, &maps.0, &maps.1, &src, &dst, 4);
-        let mut got: Vec<String> = differs.into_iter().collect();
+        let out = hash_compare(None, &pair, &maps.0, &maps.1, &src, &dst, 4, None, true, 0);
+        let mut got: Vec<String> = out.differs.into_iter().collect();
         got.sort();
         assert_eq!(
             got,
@@ -1200,8 +1547,8 @@ mod tests {
         src_map.insert("a.bin".to_string(), meta.clone());
         let mut dst_map = BTreeMap::new();
         dst_map.insert("a.bin".to_string(), FileMeta { size: 9, ..meta });
-        let differs = hash_compare(None, &pair, &src_map, &dst_map, &src, &dst, 4);
-        assert!(differs.is_empty(), "尺寸不同不该进哈希候选");
+        let out = hash_compare(None, &pair, &src_map, &dst_map, &src, &dst, 4, None, true, 0);
+        assert!(out.differs.is_empty(), "尺寸不同不该进哈希候选");
     }
 
     #[test]
@@ -1251,6 +1598,7 @@ mod tests {
                 size: 0,
                 src_rel: Some("ok.txt".into()),
                 dst_rel: None,
+                is_dir: false,
             },
         ];
         let mut last_done = 0usize;
@@ -1325,8 +1673,9 @@ mod tests {
         std::fs::write(src.join("a.txt"), "hello").unwrap();
         std::fs::write(dst.join("b.txt"), "other").unwrap();
 
-        assert!(verify_copy_hash(&src.join("a.txt"), &src.join("a.txt")).is_ok());
-        assert!(verify_copy_hash(&src.join("a.txt"), &dst.join("b.txt")).is_err());
+        let a = crate::core::file_digest(&src.join("a.txt")).unwrap();
+        let b = crate::core::file_digest(&dst.join("b.txt")).unwrap();
+        assert_ne!(a, b, "不同内容的摘要必须不同");
         let _ = std::fs::remove_dir_all(base_of(&pair));
     }
 
