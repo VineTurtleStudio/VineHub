@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "vineCurator - 本地媒体资产管理器",
+        "title": "VineCurator - 本地媒体资产管理器",
         "width": 1500,
         "height": 950,
         "minWidth": 1100,

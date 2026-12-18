@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "vineSync",
+        "title": "VineSync",
         "width": 1280,
         "height": 800,
         "minWidth": 1024,

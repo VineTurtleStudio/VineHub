@@ -1,8 +1,8 @@
 [package]
-name = "vine-palma-cursor"
+name = "vine-cursor"
 version = "0.1.0"
 edition = "2021"
-description = "VinePalmaCursor - Cross-platform mouse cursor editor"
+description = "VineCursor - Cross-platform mouse cursor editor"
 
 [dependencies]
 tauri = { version = "2", features = [] }
@@ -14,7 +14,7 @@ image = { version = "0.25", default-features = false, features = ["png", "gif", 
 vine-plugin-api = { workspace = true }
 
 [lib]
-name = "vine_palma_cursor_lib"
+name = "vine_cursor_lib"
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [build-dependencies]

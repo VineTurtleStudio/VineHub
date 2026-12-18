@@ -1,4 +1,4 @@
-# vineCurator — 本地媒体资产管理器
+# VineCurator — 本地媒体资产管理器
 
 本地优先的媒体库索引与策展工具：统一管理约 **1.1TB** 本地媒体（500G+ 音乐、400G+ 视频、200G+ 电子书/图册/扫描本），支持层级分类、标签、智能集合与全文检索。
 
@@ -13,7 +13,7 @@
 | productName / 目录名 | `vineCurator`（camelCase，对齐 `vinePress`） |
 | package.json name | `vine-curator` |
 | identifier | `com.vineturtle.vinecurator` |
-| dev 端口 | **5175**（5173 VinePalmaCursor、5174 vinePress，strictPort） |
+| dev 端口 | **5175**（5173 VineCursor、5174 vinePress，strictPort） |
 | localStorage 键前缀 | `vinecurator.prefs` / `vinecurator.layout` |
 | 数据库 | `catalog.sqlite`（本地 AppData，**不放外置盘**：WAL 在慢盘/拔盘时会损坏） |
 

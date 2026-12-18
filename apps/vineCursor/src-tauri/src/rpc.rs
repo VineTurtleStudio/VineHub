@@ -1,4 +1,4 @@
-//! `--rpc` 模式：sidecar JSON-RPC over stdio（协议 v1，VinePalmaCursor）。
+//! `--rpc` 模式：sidecar JSON-RPC over stdio（协议 v1，VineCursor）。
 //!
 //! - argv 最早分流，跳过 Tauri GUI
 //! - 方法面：`file.convert`（图片/cur/ani → cur 或 ani，落盘）/ `task.cancel` /

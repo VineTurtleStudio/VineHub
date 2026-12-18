@@ -1,4 +1,4 @@
-# vineFerry（藤渡）
+# VineFerry（藤渡）
 
 给文件「摆渡」——一款面向 Windows 的**文件复制 / 移动 + 转移后哈希校验**桌面工具。主界面是一块**类资源管理器的文件管理面板**（左侧导航树 + 右侧文件区，默认单栏、可一键切换双栏），转移与校验能力叠加其上：**校验不过绝不删源**，每一份搬过去的文件都有字节级凭据。
 
@@ -22,7 +22,7 @@ VineTurtleStudio 项目 · 平台：Windows 10 / 11 · 技术栈：**Rust（MSVC
 | vineSync | 定时 / 实时**镜像备份**（文件夹对、删除策略、版本备份） | 它管「持续同步」，Ferry 管「一次性转移」 |
 | vinePress | 个人媒体库**归档**（识别 / 说明文件 / 批量压缩导出） | 其内嵌文件面板限项目根目录内，**不做替代、互不影响** |
 | vinePulse | **只读损坏检测**（格式级验证 + 哈希清单比对） | Ferry 导出的 `.sha256/.sfv` 清单可直接交给 vinePulse 复检 |
-| vineCurator / VinePalmaCursor | 媒体资产管理 / 光标编辑 | 无关 |
+| vineCurator / VineCursor | 媒体资产管理 / 光标编辑 | 无关 |
 
 ### 1.3 参考同类软件（取各家之长）
 
@@ -236,7 +236,7 @@ vineFerry/
       └─ settings_view.rs     # 设置、书签、预设
 ```
 
-分层原则（沿用 VinePalmaCursor / vinePress 约定）：**core 与 storage 为纯逻辑库层，零 egui 依赖**，`cargo test` 直接覆盖；`ui/` 与 `main.rs` 只做接线。
+分层原则（沿用 VineCursor / vinePress 约定）：**core 与 storage 为纯逻辑库层，零 egui 依赖**，`cargo test` 直接覆盖；`ui/` 与 `main.rs` 只做接线。
 
 ---
 
@@ -266,7 +266,7 @@ vineFerry/
 | 定时 / 实时镜像同步、删除策略、版本备份 | vineSync |
 | 项目内归档、说明文件、批量压缩导出 | vinePress |
 | 文件损坏格式检测（FLAC/PDF/ZIP 结构级验证） | vinePulse |
-| 媒体库管理、光标编辑 | vineCurator / VinePalmaCursor |
+| 媒体库管理、光标编辑 | vineCurator / VineCursor |
 | 接管系统右键菜单（默认） | 路线图可选项 |
 
 ---

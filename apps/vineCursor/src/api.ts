@@ -319,7 +319,7 @@ export async function saveProject(json: string): Promise<boolean> {
 
   const path = await save({
     defaultPath: 'cursor.vpc',
-    filters: [{ name: 'VinePalma 光标项目', extensions: ['vpc'] }],
+    filters: [{ name: 'VineCursor 光标项目', extensions: ['vpc'] }],
   });
 
   if (!path) return false;
@@ -339,7 +339,7 @@ export async function openProject(): Promise<string | null> {
 
   const path = await open({
     multiple: false,
-    filters: [{ name: 'VinePalma 光标项目', extensions: ['vpc'] }],
+    filters: [{ name: 'VineCursor 光标项目', extensions: ['vpc'] }],
   });
 
   if (!path) return null;

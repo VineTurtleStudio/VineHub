@@ -1,4 +1,4 @@
-# vine-hub · VineHub 宿主主面板
+# VineHub · 宿主主面板
 
 VineTurtleStudio 文件类工具的统一入口：单窗口 + iframe 面板 + sidecar 插件调度。
 每个插件仍是独立可运行的程序（独立运行能力 100% 保留）；hub 只增加「被编排」的能力。

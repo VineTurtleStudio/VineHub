@@ -81,7 +81,7 @@ function currentLayer() {
 }
 
 function updateTitle(): void {
-  document.title = `VinePalmaCursor - ${doc.width}x${doc.height}`;
+  document.title = `VineCursor - ${doc.width}x${doc.height}`;
 }
 
 function getBrushSize(): number {

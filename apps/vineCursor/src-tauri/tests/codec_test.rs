@@ -1,9 +1,9 @@
-use vine_palma_cursor_lib::codec::ani::{ms_to_jiffies, read_ani, write_ani, jiffies_to_ms};
-use vine_palma_cursor_lib::codec::bitmap::{BitmapImage, CursorFrame};
-use vine_palma_cursor_lib::codec::cur::{read_cur, write_cur};
-use vine_palma_cursor_lib::codec::dib::{decode_dib_to_rgba, encode_rgba_to_dib};
-use vine_palma_cursor_lib::codec::image::decode_image_frames;
-use vine_palma_cursor_lib::codec::scale::{downsample, generate_sizes, InterpolationMode};
+use vine_cursor_lib::codec::ani::{ms_to_jiffies, read_ani, write_ani, jiffies_to_ms};
+use vine_cursor_lib::codec::bitmap::{BitmapImage, CursorFrame};
+use vine_cursor_lib::codec::cur::{read_cur, write_cur};
+use vine_cursor_lib::codec::dib::{decode_dib_to_rgba, encode_rgba_to_dib};
+use vine_cursor_lib::codec::image::decode_image_frames;
+use vine_cursor_lib::codec::scale::{downsample, generate_sizes, InterpolationMode};
 
 #[test]
 fn png_to_cur_minimal() {
@@ -203,7 +203,7 @@ fn png_single_frame_decode() {
 
 #[test]
 fn import_file_auto_detects_formats() {
-    use vine_palma_cursor_lib::commands::{
+    use vine_cursor_lib::commands::{
         export_ani, export_cur, import_file, CursorFrameData, ExportAniRequest, ImageData,
     };
 
@@ -236,7 +236,7 @@ fn import_file_auto_detects_formats() {
     assert_eq!(ani_result.frames[0].delay_ms, 150);
     assert_eq!(ani_result.frames[0].hotspot_x, 4);
 
-    let cur = export_cur(vine_palma_cursor_lib::commands::ExportCurRequest {
+    let cur = export_cur(vine_cursor_lib::commands::ExportCurRequest {
         images: vec![ImageData {
             width: 8,
             height: 8,

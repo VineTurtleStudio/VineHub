@@ -1,10 +1,10 @@
-﻿<#
+<#
 .SYNOPSIS
   P4.2 VineHub 桌面安装包一键打包（NSIS + MSI）。
 
 .DESCRIPTION
   步骤：
-    1. cargo build --release 六个 sidecar（vine-pulse/press/sync/curator/palma-cursor/seal）
+    1. cargo build --release 六个 sidecar（vine-pulse/press/sync/curator/cursor/seal）
     2. 产物拷贝到 src-tauri/binaries/{exe}-x86_64-pc-windows-msvc.exe（Tauri externalBin 命名约定）
     3. 四个 web 面板前端（press/sync/curator/cursor）npm build，dist 拷入 src-tauri/resources/plugins/{id}/dist
     4. 依据仓库 plugins/*/plugin.json 生成安装版 manifest（entry 改裸 exe 文件名；vinePulse 面板置空，hub 用原生 PulsePanel）
@@ -42,7 +42,7 @@ $Sidecars = @(
     @{ Pkg = 'vine-press';        Exe = 'vine-press.exe';        Manifest = 'vine.press' },
     @{ Pkg = 'vinesync';          Exe = 'vinesync.exe';          Manifest = 'vine.sync' },
     @{ Pkg = 'vine-curator';      Exe = 'vine-curator.exe';      Manifest = 'vine.curator' },
-    @{ Pkg = 'vine-palma-cursor'; Exe = 'vine-palma-cursor.exe'; Manifest = 'vine.cursor' },
+    @{ Pkg = 'vine-cursor'; Exe = 'vine-cursor.exe'; Manifest = 'vine.cursor' },
     @{ Pkg = 'vine-seal';         Exe = 'vine-seal.exe';         Manifest = 'vine.seal' }
 )
 
@@ -66,7 +66,7 @@ $WebApps = @(
     @{ App = 'vinePress';   Manifest = 'vine.press' },
     @{ App = 'vineSync';    Manifest = 'vine.sync' },
     @{ App = 'vineCurator'; Manifest = 'vine.curator' },
-    @{ App = 'VinePalmaCursor'; Manifest = 'vine.cursor' }
+    @{ App = 'vineCursor'; Manifest = 'vine.cursor' }
 )
 
 if (-not $SkipFrontends) {

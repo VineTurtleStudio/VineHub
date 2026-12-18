@@ -1,4 +1,4 @@
-//! 协议级集成测试：spawn 真实 `vine-palma-cursor --rpc` exe。
+//! 协议级集成测试：spawn 真实 `vine-cursor --rpc` exe。
 //! 覆盖：握手 / png→cur 多尺寸转换 / cur→ani / 错误码。
 
 use std::io::{BufRead, BufReader, Write};
@@ -18,13 +18,13 @@ struct Client {
 
 impl Client {
     fn spawn() -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_vine-palma-cursor"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_vine-cursor"))
             .arg("--rpc")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .expect("spawn vine-palma-cursor --rpc");
+            .expect("spawn vine-cursor --rpc");
 
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();

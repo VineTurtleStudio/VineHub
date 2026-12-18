@@ -7369,6 +7369,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "vine-cursor"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-fs",
+ "vine-plugin-api",
+]
+
+[[package]]
 name = "vine-host-core"
 version = "0.1.0"
 dependencies = [
@@ -7395,20 +7409,6 @@ dependencies = [
  "vine-host-core",
  "vine-plugin-api",
  "zip 2.4.2",
-]
-
-[[package]]
-name = "vine-palma-cursor"
-version = "0.1.0"
-dependencies = [
- "image",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-fs",
- "vine-plugin-api",
 ]
 
 [[package]]

@@ -1,8 +1,8 @@
-# vinePress（藤压）
+# VinePress（藤压）
 
 面向个人媒体库的**文件整理与批量归档工具**：自动识别「专辑 / 小说 / 图册 / 漫画 / 乐谱 / 演唱会 / 视频 / 资料」等 9 类目录，导入为可编辑的归档项目，批量写入说明文件，并按**最小压缩单位**批量压缩导出（可设密码、注释、分卷），输出目录与原始目录的相对路径保持一致。
 
-> 技术方案与 `VinePalmaCursor` 完全一致：**Tauri 2.x + Rust + TypeScript + Vite**（详见 [AGENTS.md](./AGENTS.md)）。
+> 技术方案与 `VineCursor` 完全一致：**Tauri 2.x + Rust + TypeScript + Vite**（详见 [AGENTS.md](./AGENTS.md)）。
 
 ---
 
@@ -270,7 +270,7 @@ classify_with(D, ov):
 ```
 vinePress/
 ├─ README.md                # 本文件
-├─ AGENTS.md                # 开发约定（同 VinePalmaCursor）
+├─ AGENTS.md                # 开发约定（同 VineCursor）
 ├─ index.html               # 前端入口
 ├─ package.json             # tauri 2 / vite 5 / typescript 5
 ├─ vite.config.ts
@@ -304,7 +304,7 @@ vinePress/
    └─ tauri.conf.json
 ```
 
-分层原则（沿用 VinePalmaCursor 约定）：
+分层原则（沿用 VineCursor 约定）：
 
 - **纯逻辑库层**（`scan` / `detect` / `meta` / `fsops` / `notes` / `export` / `project` / `dupes` / `manifest`）零 Tauri 依赖，`cargo test` 直接覆盖；
 - **`commands.rs`** 只做参数/结果序列化、任务互斥与**根目录路径校验**（文件写操作必须落在项目根目录内）；

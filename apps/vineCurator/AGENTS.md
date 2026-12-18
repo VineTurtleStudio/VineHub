@@ -6,7 +6,7 @@
 ## 常用命令（Windows / PowerShell）
 
 ```powershell
-npm.cmd run dev            # 仅前端，端口 5175（5173 VinePalmaCursor、5174 vinePress，strictPort）
+npm.cmd run dev            # 仅前端，端口 5175（5173 VineCursor、5174 vinePress，strictPort）
 npm.cmd run tauri dev      # 联调（前端热更新 + cargo watch）
 npm.cmd run build          # tsc && vite build
 npm.cmd run lint           # tsc --noEmit

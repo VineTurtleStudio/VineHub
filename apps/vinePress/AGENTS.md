@@ -1,12 +1,12 @@
 # vinePress — 开发约定
 
 面向个人媒体库的文件归档工具：识别专辑/小说/图册/漫画/乐谱/演唱会/视频/资料（9 类）→ 可编辑项目 → 批量写说明文件 → 批量 RAR/ZIP 导出。
-架构与 `D:\VineTurtleStudio\Projects\VinePalmaCursor` 一致：**Tauri 2.x + Rust + TypeScript + Vite（零框架前端）**。
+架构与 `D:\VineTurtleStudio\Projects\VineCursor` 一致：**Tauri 2.x + Rust + TypeScript + Vite（零框架前端）**。
 
 ## 常用命令（Windows / PowerShell）
 
 ```powershell
-npm.cmd run dev          # 仅前端，端口 5174（勿与 VinePalmaCursor 的 5173 冲突）
+npm.cmd run dev          # 仅前端，端口 5174（勿与 VineCursor 的 5173 冲突）
 npm.cmd run tauri dev    # 联调（前端热更新 + cargo watch）
 npm.cmd run build        # tsc && vite build
 cargo test               # 单测 + notes_test + detect/fsops/project/zip + e2e zip（不需本机数据）

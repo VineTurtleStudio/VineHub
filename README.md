@@ -1,5 +1,19 @@
 <div align="center">
 
+🍇 **葡叶酱 · VineTurtle Studio**
+
+# VineHub
+
+本地优先的实用工具集合（Rust monorepo，含多个小工具）
+
+`本地工具` · `现役` · `Rust`
+
+</div>
+
+---
+
+<div align="center">
+
 # VineHub · 藤巢
 
 **把一堆文件类工具收进一个主面板，同时保留每个工具的独立运行能力**
@@ -23,14 +37,14 @@ VineHub 是一个 **monorepo（Cargo workspace + 多个 Vite 前端）**：里�
 
 | 应用 | 做什么 | 形态 |
 |---|---|---|
-| **vine-hub** | 宿主主面板：单窗口 + iframe 面板 + sidecar 插件调度 | Tauri 2 + React 19 |
-| **vinePulse** | 文件损坏检测（图片 / 音视频 / 文档 / 压缩包 / 数据库，支持哈希清单比对与盲检） | Tauri 2 |
-| **vinePress** | 文件整理与批量归档（识别 9 类目录，按最小压缩单位批量导出） | Tauri 2 + Rust + TS |
-| **vineSync** | Windows 文件夹同步备份（镜像式同步） | Tauri 2 + React + Rust |
-| **vineCurator** | 本地媒体资产管理（层级分类、标签、智能集合、全文检索） | Tauri 2 + TS |
-| **vineSeal** | 复制 / 移动后哈希校验（「转移即校验」，校验不过绝不删源） | Rust 单 exe |
-| **vineFerry** | 文件摆渡：类资源管理器的双栏面板 + 转移校验 | Rust + egui |
-| **VinePalmaCursor** | 光标 / 指针编辑（开发中） | Tauri 2 |
+| **VineHub** | 宿主主面板：单窗口 + iframe 面板 + sidecar 插件调度 | Tauri 2 + React 19 |
+| **VinePulse** | 文件损坏检测（图片 / 音视频 / 文档 / 压缩包 / 数据库，支持哈希清单比对与盲检） | Tauri 2 |
+| **VinePress** | 文件整理与批量归档（识别 9 类目录，按最小压缩单位批量导出） | Tauri 2 + Rust + TS |
+| **VineSync** | Windows 文件夹同步备份（镜像式同步） | Tauri 2 + React + Rust |
+| **VineCurator** | 本地媒体资产管理（层级分类、标签、智能集合、全文检索） | Tauri 2 + TS |
+| **VineSeal** | 复制 / 移动后哈希校验（「转移即校验」，校验不过绝不删源） | Rust 单 exe |
+| **VineFerry** | 文件摆渡：类资源管理器的双栏面板 + 转移校验 | Rust + egui |
+| **VineCursor** | 光标 / 指针编辑（开发中） | Tauri 2 |
 
 ### 环境要求
 
@@ -58,7 +72,7 @@ npm install
 npm run tauri dev
 ```
 
-其他应用同理（`apps/vinePulse`、`apps/vinePress`、`apps/vineSync`、`apps/vineCurator`、`apps/VinePalmaCursor`）。打包：
+其他应用同理（`apps/vinePulse`、`apps/vinePress`、`apps/vineSync`、`apps/vineCurator`、`apps/VineCursor`）。打包：
 
 ```bash
 npm run tauri build
@@ -70,7 +84,7 @@ npm run tauri build
 apps/            各个应用（每个是独立的 Tauri 工程）
   vine-hub/        宿主主面板
   vinePulse/  vinePress/  vineSync/  vineCurator/
-  vineSeal/   vineFerry/  VinePalmaCursor/
+  vineSeal/   vineFerry/  vineCursor/
 crates/
   vine-host-core/  宿主核心（面板管理、插件生命周期）
   vine-plugin-api/ 插件接口定义（JSON-RPC over stdio）
@@ -101,14 +115,14 @@ VineHub 是一個 **monorepo（Cargo workspace + 多個 Vite 前端）**：裡�
 
 | 應用 | 功能 | 形式 |
 |---|---|---|
-| **vine-hub** | 宿主主面板：單視窗 + iframe 面板 + sidecar 外掛調度 | Tauri 2 + React 19 |
-| **vinePulse** | 檔案損壞偵測（圖片 / 影音 / 文件 / 壓縮檔 / 資料庫） | Tauri 2 |
-| **vinePress** | 檔案整理與批次歸檔（辨識 9 類目錄） | Tauri 2 + Rust + TS |
-| **vineSync** | Windows 資料夾同步備份（鏡像式） | Tauri 2 + React + Rust |
-| **vineCurator** | 本機媒體資產管理（分類、標籤、智慧集合、全文檢索） | Tauri 2 + TS |
-| **vineSeal** | 複製 / 移動後雜湊校驗（校驗失敗絕不刪除來源） | Rust 單 exe |
-| **vineFerry** | 檔案擺渡：類檔案總管的雙欄面板 + 轉移校驗 | Rust + egui |
-| **VinePalmaCursor** | 游標 / 指標編輯（開發中） | Tauri 2 |
+| **VineHub** | 宿主主面板：單視窗 + iframe 面板 + sidecar 外掛調度 | Tauri 2 + React 19 |
+| **VinePulse** | 檔案損壞偵測（圖片 / 影音 / 文件 / 壓縮檔 / 資料庫） | Tauri 2 |
+| **VinePress** | 檔案整理與批次歸檔（辨識 9 類目錄） | Tauri 2 + Rust + TS |
+| **VineSync** | Windows 資料夾同步備份（鏡像式） | Tauri 2 + React + Rust |
+| **VineCurator** | 本機媒體資產管理（分類、標籤、智慧集合、全文檢索） | Tauri 2 + TS |
+| **VineSeal** | 複製 / 移動後雜湊校驗（校驗失敗絕不刪除來源） | Rust 單 exe |
+| **VineFerry** | 檔案擺渡：類檔案總管的雙欄面板 + 轉移校驗 | Rust + egui |
+| **VineCursor** | 游標 / 指標編輯（開發中） | Tauri 2 |
 
 ### 環境需求
 
@@ -157,14 +171,14 @@ Plugins only **add the ability to be orchestrated by the host** — they never b
 
 | App | Purpose | Stack |
 |---|---|---|
-| **vine-hub** | host shell: single window, iframe panels, sidecar plugin scheduling | Tauri 2 + React 19 |
-| **vinePulse** | file corruption detection (images / audio / video / documents / archives / databases) | Tauri 2 |
-| **vinePress** | file organisation and batch archiving (9 folder archetypes) | Tauri 2 + Rust + TS |
-| **vineSync** | Windows folder mirror-backup | Tauri 2 + React + Rust |
-| **vineCurator** | local media asset manager (hierarchy, tags, smart collections, full-text search) | Tauri 2 + TS |
-| **vineSeal** | hash verification after copy / move — never deletes the source on mismatch | single Rust exe |
-| **vineFerry** | file ferry: explorer-like two-pane panel with transfer verification | Rust + egui |
-| **VinePalmaCursor** | cursor / pointer editor (in progress) | Tauri 2 |
+| **VineHub** | host shell: single window, iframe panels, sidecar plugin scheduling | Tauri 2 + React 19 |
+| **VinePulse** | file corruption detection (images / audio / video / documents / archives / databases) | Tauri 2 |
+| **VinePress** | file organisation and batch archiving (9 folder archetypes) | Tauri 2 + Rust + TS |
+| **VineSync** | Windows folder mirror-backup | Tauri 2 + React + Rust |
+| **VineCurator** | local media asset manager (hierarchy, tags, smart collections, full-text search) | Tauri 2 + TS |
+| **VineSeal** | hash verification after copy / move — never deletes the source on mismatch | single Rust exe |
+| **VineFerry** | file ferry: explorer-like two-pane panel with transfer verification | Rust + egui |
+| **VineCursor** | cursor / pointer editor (in progress) | Tauri 2 |
 
 ### Requirements
 
@@ -219,14 +233,14 @@ VineHub は **monorepo（Cargo workspace + 複数の Vite フロントエンド�
 
 | アプリ | 役割 | 構成 |
 |---|---|---|
-| **vine-hub** | ホストパネル（単一ウィンドウ + iframe パネル + sidecar プラグイン） | Tauri 2 + React 19 |
-| **vinePulse** | ファイル破損検査（画像 / 音声動画 / 文書 / 圧縮 / DB） | Tauri 2 |
-| **vinePress** | ファイル整理と一括アーカイブ（9 種類のフォルダを判定） | Tauri 2 + Rust + TS |
-| **vineSync** | Windows フォルダのミラー同期バックアップ | Tauri 2 + React + Rust |
-| **vineCurator** | ローカルメディア管理（階層・タグ・スマートコレクション・全文検索） | Tauri 2 + TS |
-| **vineSeal** | コピー / 移動後のハッシュ検証（不一致なら元を消さない） | Rust 単体 exe |
-| **vineFerry** | ファイル運搬：エクスプローラー風 2 ペイン + 転送検証 | Rust + egui |
-| **VinePalmaCursor** | カーソル / ポインター編集（開発中） | Tauri 2 |
+| **VineHub** | ホストパネル（単一ウィンドウ + iframe パネル + sidecar プラグイン） | Tauri 2 + React 19 |
+| **VinePulse** | ファイル破損検査（画像 / 音声動画 / 文書 / 圧縮 / DB） | Tauri 2 |
+| **VinePress** | ファイル整理と一括アーカイブ（9 種類のフォルダを判定） | Tauri 2 + Rust + TS |
+| **VineSync** | Windows フォルダのミラー同期バックアップ | Tauri 2 + React + Rust |
+| **VineCurator** | ローカルメディア管理（階層・タグ・スマートコレクション・全文検索） | Tauri 2 + TS |
+| **VineSeal** | コピー / 移動後のハッシュ検証（不一致なら元を消さない） | Rust 単体 exe |
+| **VineFerry** | ファイル運搬：エクスプローラー風 2 ペイン + 転送検証 | Rust + egui |
+| **VineCursor** | カーソル / ポインター編集（開発中） | Tauri 2 |
 
 ### 必要なもの
 

@@ -1,4 +1,4 @@
-# VinePalmaCursor — 开发约定
+# VineCursor — 开发约定
 
 跨平台鼠标指针制作软件。技术栈：Tauri 2.x + Rust + TypeScript + Canvas 2D。
 

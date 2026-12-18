@@ -9,7 +9,7 @@ members = [
     "apps/vinePress/src-tauri",
     "apps/vineSync/src-tauri",
     "apps/vineCurator/src-tauri",
-    "apps/VinePalmaCursor/src-tauri",
+    "apps/vineCursor/src-tauri",
     "apps/vineSeal",
 ]
 

@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "vinePress - 文件归档与批量压缩",
+        "title": "VinePress - 文件归档与批量压缩",
         "width": 1500,
         "height": 950,
         "minWidth": 1100,

@@ -1,4 +1,4 @@
-﻿# VineHub
+# VineHub
 
 > VineTurtleStudio 文件类工具的统一主面板（宿主）+ 插件化整合计划。
 > 产品 identifier：`com.vineturtle.vinehub`（可改）。
@@ -29,7 +29,7 @@
 | 2 | **vinePress** | 文件整理与批量归档 | P2 第一个 |
 | 3 | **vineSync** | Windows 文件夹同步备份 | P2 第二个 |
 | 4 | **vineCurator** | 本地媒体资产管理（细节多） | P2 第三个 |
-| 5 | **VinePalmaCursor** | 鼠标光标编辑（细节多） | P2 最后 |
+| 5 | **VineCursor** | 鼠标光标编辑（细节多） | P2 最后 |
 
 **存量项目状态（2026-10-16）**：
 
@@ -38,7 +38,7 @@
 
 ### 0.3 明确不纳入
 
-- **GrapeLeafi-QQbot**（及 share 副本）、**vine-sinitic-治世**（Godot 游戏）、**Android/VinePalma Player**——非文件类/平台不符，保持独立开发，不列入 hub。
+- **GrapeLeafi-QQbot**（及 share 副本）、**vine-sinitic-治世**（Godot 游戏）、**VinePlayer Android**——非文件类/平台不符，保持独立开发，不列入 hub。
 - `VineSinitic_治世` 为重复文档目录，建议归并入 `vine-sinitic-治世` 后删除（与本计划无关，另行处理）。
 
 ---
@@ -191,7 +191,7 @@ D:\VineTurtleStudio\Projects\
 
 ### P2 · 迁移 + 其余 4 个插件（约 2–3 周）
 
-接入顺序（按 0.2 优先级，细节多的排后）：**vinePress → vineSync → vineCurator → VinePalmaCursor**。
+接入顺序（按 0.2 优先级，细节多的排后）：**vinePress → vineSync → vineCurator → VineCursor**。
 
 | # | 任务 | 验收 |
 |---|---|---|
@@ -200,12 +200,12 @@ D:\VineTurtleStudio\Projects\
 | 2.3 | vinePress 加 `--headless --rpc` + 接入 hub | 协议级测试；原独立 GUI 不受影响 |
 | 2.4 | vineSync 加 `--headless --rpc` + 接入 hub | 同上 |
 | 2.5 | vineCurator 加 `--headless --rpc` + 接入 hub（SQLite 以只读查询为主） | 同上 |
-| 2.6 | VinePalmaCursor 加 `--headless --rpc` + 接入 hub | 同上 |
+| 2.6 | VineCursor 加 `--headless --rpc` + 接入 hub | 同上 |
 | 2.7 | 任务中心 UI：跨插件任务列表、进度、取消、失败重试 | 多插件并发任务可观测、可取消 |
 
 ### P3 · iframe 面板收编（约 2–3 周，逐项目）
 
-面板迁入顺序与 P2 一致：**vinePress → vineSync → vineCurator → VinePalmaCursor**。
+面板迁入顺序与 P2 一致：**vinePress → vineSync → vineCurator → VineCursor**。
 
 | # | 任务 | 验收 |
 |---|---|---|
@@ -243,7 +243,7 @@ D:\VineTurtleStudio\Projects\
 | Tauri app 加 `--rpc` 与现有启动逻辑冲突 | P2.3–2.6 | argv 最早分流，rpc 模式完全绕开 GUI 初始化 |
 | iframe 本地资源/CSP 兼容 | P3 | 先拿最简前端打样，趟通再推广 |
 | SmartScreen/杀软拦截 sidecar | P2/P4 | 沿用 strip 策略；P4 明确报错话术；第一方随主包签名 |
-| vineCurator / VinePalmaCursor 细节多导致周期拉长 | P2 后半段 | 已排在最后两位，前 3 个插件趟通后接口与脚手架均为现成 |
+| vineCurator / VineCursor 细节多导致周期拉长 | P2 后半段 | 已排在最后两位，前 3 个插件趟通后接口与脚手架均为现成 |
 | 一人周期拉长 | 全程 | 每阶段结束都是可用产品，可随时暂停在任一里程碑 |
 
 ## 七、里程碑

@@ -1,4 +1,4 @@
-# vineSync
+# VineSync
 
 > 现代化的 Windows 文件夹同步备份工具 —— 将 D 盘指定文件夹自动同步（镜像）到 F 盘
 
@@ -302,7 +302,7 @@ npm run package:portable        # → dist-portable/vinesync-portable-v<ver>.zip
 # E2E 冒烟（定时同步回归 + 英文消息 + 单实例 + 开机自启动注册表，约 90 秒）
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\e2e-smoke.ps1
 # 完全隔离：数据落在 .testdata\app\portable_data，不碰 %APPDATA% 真实数据；
-# vineSync 已在运行时跳过（exit 2，绝不杀用户进程）；HKCU Run 值测试后原样还原
+# VineSync 已在运行时跳过（exit 2，绝不杀用户进程）；HKCU Run 值测试后原样还原
 ```
 
 > 打包时 tauri 会从 GitHub 自动下载 NSIS / WiX 工具链并缓存到 `%LOCALAPPDATA%\tauri`（NSIS、WixTools314），

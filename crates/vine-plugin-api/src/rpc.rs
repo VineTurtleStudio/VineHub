@@ -95,7 +95,7 @@ pub mod method {
     pub const LIBRARY_SCAN: &str = "library.scan";
     /// vineCurator 全文检索。
     pub const SEARCH_ITEMS: &str = "search.items";
-    /// VinePalmaCursor 格式转换（图片/cur/ani → cur 或 ani）。
+    /// VineCursor 格式转换（图片/cur/ani → cur 或 ani）。
     pub const FILE_CONVERT: &str = "file.convert";
     // ---- P3.3 vinePress GUI 面覆盖 ----
     /// 探测外部工具（rar/7z）。
@@ -242,7 +242,7 @@ pub mod method {
     pub const USER_ROLE_SET: &str = "user.role.set";
     /// 审计日志。
     pub const AUDIT_LIST: &str = "audit.list";
-    // ---- P3.3 VinePalmaCursor GUI 面覆盖 ----
+    // ---- P3.3 VineCursor GUI 面覆盖 ----
     /// 由像素载荷构建 .cur 并写入指定路径。
     pub const EXPORT_CUR_TO_PATH: &str = "file.exportCur";
     /// 由帧载荷构建 .ani 并写入指定路径。
