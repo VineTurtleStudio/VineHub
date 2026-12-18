@@ -2,21 +2,11 @@
 
 🍇 **葡叶酱 · VineTurtle Studio**
 
-# VineHub
-
-本地优先的实用工具集合（Rust monorepo，含多个小工具）
-
-`本地工具` · `现役` · `Rust`
-
-</div>
-
----
-
-<div align="center">
-
 # VineHub · 藤巢
 
 **把一堆文件类工具收进一个主面板，同时保留每个工具的独立运行能力**
+
+`本地工具` · `现役` · `Tauri 2 + React + Rust`
 
 <a href="#-简体中文">简体中文</a> ·
 <a href="#-繁體中文">繁體中文</a> ·
