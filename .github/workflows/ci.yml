@@ -1,0 +1,64 @@
+name: CI VineHub
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+
+  # ============================================================
+  # Windows 质量门禁：5 个前端包构建 + cargo test --workspace
+  #   - 只跑 windows-latest：workspace 依赖 windows-sys，多个 crate 有
+  #     #[cfg(windows)] 分支，macOS / Linux 能否编译尚未验证，先不做跨平台矩阵。
+  #   - 不做 tauri build 打包；rustfmt / clippy 存量问题多，暂不设为阻断项。
+  # ============================================================
+  windows-quality:
+    name: Windows quality gate
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            apps/vine-hub/package-lock.json
+            apps/vinePress/package-lock.json
+            apps/vineSync/package-lock.json
+            apps/vineCurator/package-lock.json
+            apps/vineCursor/package-lock.json
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+
+      # 先出前端 dist，tauri-build 在编译期会检查 frontendDist（../dist）存在
+      - name: Build frontends
+        shell: bash
+        run: |
+          set -e
+          for app in vine-hub vinePress vineSync vineCurator vineCursor; do
+            echo "::group::$app"
+            (cd "apps/$app" && npm ci && npm run build)
+            echo "::endgroup::"
+          done
+
+      - name: Rust tests
+        run: cargo test --workspace

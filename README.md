@@ -13,6 +13,8 @@
 <a href="#-english">English</a> ·
 <a href="#-日本語">日本語</a>
 
+[![CI](https://github.com/VineTurtleStudio/VineHub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/VineTurtleStudio/VineHub/actions/workflows/ci.yml)
+
 </div>
 
 ---
@@ -42,9 +44,28 @@ VineHub 是一个 **monorepo（Cargo workspace + 多个 Vite 前端）**：里�
 |---|---|
 | Node.js | ≥ 20（建议 20 / 22 LTS） |
 | Rust | ≥ 1.85（workspace 使用 `edition = "2024"`） |
-| 系统 | Windows 10/11（需 WebView2 + MSVC 生成工具）· macOS 13+ · Ubuntu 22+ |
+| 系统 | Windows 10/11（需 WebView2 + MSVC 生成工具）已在本机验证；macOS 13+ / Ubuntu 22+ 尚未验证（见下方平台支持） |
 
 > Windows 上 Rust 的 MSVC 工具链会自动探测 VS Build Tools 与 Windows SDK，无需手动跑 `vcvars64.bat`。
+
+> CI：GitHub Actions 在 `windows-latest` 上执行质量门禁（5 个前端包 `npm ci` + `npm run build`，然后 `cargo test --workspace`）。工作流已配置，首次运行结果待 CI 验证；打包与 `rustfmt` / `clippy` 不在 CI 阻断范围内。
+
+### 平台支持
+
+目前只有 **Windows 10/11** 做过本机验证。macOS / Linux 尚未验证——只有部分 crate 保留了非 Windows 的代码分支，不代表已支持。
+
+| 应用 | Windows 10/11 | macOS / Linux | 说明 |
+|---|---|---|---|
+| VineHub | 本机已验证 | 未验证 | 含 Windows 专属代码（进程 Job Object 等） |
+| VinePulse | 本机已验证 | 未验证 | 含 Windows 专属分支 |
+| VinePress | 本机已验证 | 未验证 | 含 Windows 专属分支（文件操作、扫描） |
+| VineSync | 本机已验证 | 未支持 | Windows 专用：文件夹镜像同步；打包目标仅 nsis / msi |
+| VineCurator | 本机已验证 | 未验证 | 含 Windows 专属分支（OCR、缩略图、外部工具） |
+| VineCursor | 本机已验证（开发中） | 未验证 | 代码中未见 Windows 专属分支，但也没有在其他平台构建过 |
+| VineSeal | 本机已验证 | 未验证 | 单 exe；依赖 `windows-sys` |
+| VineFerry | 已封存 | — | 由 VineSeal 接替，不在 Cargo workspace 内 |
+
+「本机已验证」= 在 Windows 开发机上跑过 `cargo test --workspace`（以及对应前端包的 `npm run build`）；「未验证」= 未测试、未构建。
 
 ### 快速开始
 
@@ -120,7 +141,26 @@ VineHub 是一個 **monorepo（Cargo workspace + 多個 Vite 前端）**：裡�
 |---|---|
 | Node.js | ≥ 20（建議 20 / 22 LTS） |
 | Rust | ≥ 1.85（workspace 使用 `edition = "2024"`） |
-| 系統 | Windows 10/11（WebView2 + MSVC 工具）· macOS 13+ · Ubuntu 22+ |
+| 系統 | Windows 10/11（WebView2 + MSVC 工具）已在本機驗證；macOS 13+ / Ubuntu 22+ 尚未驗證（見下方平台支援） |
+
+> CI：GitHub Actions 在 `windows-latest` 上執行品質門禁（5 個前端套件 `npm ci` + `npm run build`，接著 `cargo test --workspace`）。工作流程已設定，首次執行結果待 CI 驗證；打包與 `rustfmt` / `clippy` 不在 CI 阻斷範圍內。
+
+### 平台支援
+
+目前只有 **Windows 10/11** 做過本機驗證。macOS / Linux 尚未驗證——只有部分 crate 保留了非 Windows 的程式碼分支，不代表已支援。
+
+| 應用程式 | Windows 10/11 | macOS / Linux | 說明 |
+|---|---|---|---|
+| VineHub | 本機已驗證 | 未驗證 | 含 Windows 專屬程式碼（行程 Job Object 等） |
+| VinePulse | 本機已驗證 | 未驗證 | 含 Windows 專屬分支 |
+| VinePress | 本機已驗證 | 未驗證 | 含 Windows 專屬分支（檔案操作、掃描） |
+| VineSync | 本機已驗證 | 不支援 | Windows 專用：資料夾鏡像同步；打包目標僅 nsis / msi |
+| VineCurator | 本機已驗證 | 未驗證 | 含 Windows 專屬分支（OCR、縮圖、外部工具） |
+| VineCursor | 本機已驗證（開發中） | 未驗證 | 程式碼中未見 Windows 專屬分支，但也沒有在其他平台建置過 |
+| VineSeal | 本機已驗證 | 未驗證 | 單一 exe；相依 `windows-sys` |
+| VineFerry | 已封存 | — | 由 VineSeal 接替，不在 Cargo workspace 內 |
+
+「本機已驗證」= 在 Windows 開發機上跑過 `cargo test --workspace`（以及對應前端套件的 `npm run build`）；「未驗證」= 未測試、未建置。
 
 ### 快速開始
 
@@ -176,7 +216,26 @@ Plugins only **add the ability to be orchestrated by the host** — they never b
 |---|---|
 | Node.js | ≥ 20 (20 / 22 LTS recommended) |
 | Rust | ≥ 1.85 (workspace uses `edition = "2024"`) |
-| OS | Windows 10/11 (WebView2 + MSVC build tools) · macOS 13+ · Ubuntu 22+ |
+| OS | Windows 10/11 (WebView2 + MSVC build tools), verified locally; macOS 13+ / Ubuntu 22+ not verified yet (see Platform support below) |
+
+> CI: GitHub Actions runs the quality gate on `windows-latest` (5 frontend packages `npm ci` + `npm run build`, then `cargo test --workspace`). The workflow is configured but awaiting its first CI run; packaging and `rustfmt` / `clippy` are not enforced in CI yet.
+
+### Platform support
+
+Only **Windows 10/11** has been verified locally so far. macOS / Linux are not verified yet — a few crates keep non-Windows code branches, but that does not mean they are supported.
+
+| App | Windows 10/11 | macOS / Linux | Notes |
+|---|---|---|---|
+| VineHub | Verified locally | Not verified | Contains Windows-specific code (process Job Objects, etc.) |
+| VinePulse | Verified locally | Not verified | Contains Windows-specific branches |
+| VinePress | Verified locally | Not verified | Contains Windows-specific branches (file operations, scanning) |
+| VineSync | Verified locally | Not supported | Windows-only: folder mirror sync; bundle targets are nsis / msi only |
+| VineCurator | Verified locally | Not verified | Contains Windows-specific branches (OCR, thumbnails, external tools) |
+| VineCursor | Verified locally (in development) | Not verified | No Windows-specific branches found, but never built on other platforms |
+| VineSeal | Verified locally | Not verified | Single exe; depends on `windows-sys` |
+| VineFerry | Archived | — | Superseded by VineSeal; not part of the Cargo workspace |
+
+"Verified locally" = `cargo test --workspace` (plus the app's frontend `npm run build`) was run on a Windows dev machine; "Not verified" = not tested or built.
 
 ### Quick start
 
@@ -238,7 +297,26 @@ VineHub は **monorepo（Cargo workspace + 複数の Vite フロントエンド�
 |---|---|
 | Node.js | ≥ 20（20 / 22 LTS 推奨） |
 | Rust | ≥ 1.85（`edition = "2024"`） |
-| OS | Windows 10/11（WebView2 + MSVC ビルドツール）· macOS 13+ · Ubuntu 22+ |
+| OS | Windows 10/11（WebView2 + MSVC ビルドツール）はローカル検証済み。macOS 13+ / Ubuntu 22+ は未検証（下記「プラットフォーム対応」参照） |
+
+> CI：GitHub Actions が `windows-latest` で品質ゲート（5 つのフロントエンドパッケージの `npm ci` + `npm run build`、続いて `cargo test --workspace`）を実行します。ワークフローは設定済みで、初回実行の結果は CI で検証待ちです。パッケージングと `rustfmt` / `clippy` は CI のブロッキング対象ではありません。
+
+### プラットフォーム対応
+
+現時点で **Windows 10/11** のみがローカル検証済みです。macOS / Linux は未検証で、一部の crate に非 Windows 向けのコード分岐が残っているだけであり、対応を意味するものではありません。
+
+| アプリ | Windows 10/11 | macOS / Linux | 備考 |
+|---|---|---|---|
+| VineHub | ローカル検証済み | 未検証 | Windows 専用コードあり（プロセスの Job Object など） |
+| VinePulse | ローカル検証済み | 未検証 | Windows 専用の分岐あり |
+| VinePress | ローカル検証済み | 未検証 | Windows 専用の分岐あり（ファイル操作、スキャン） |
+| VineSync | ローカル検証済み | 非対応 | Windows 専用：フォルダーのミラー同期。バンドル対象は nsis / msi のみ |
+| VineCurator | ローカル検証済み | 未検証 | Windows 専用の分岐あり（OCR、サムネイル、外部ツール） |
+| VineCursor | ローカル検証済み（開発中） | 未検証 | Windows 専用の分岐は見当たらないが、他プラットフォームでのビルド実績なし |
+| VineSeal | ローカル検証済み | 未検証 | 単体 exe、`windows-sys` に依存 |
+| VineFerry | アーカイブ済み | — | VineSeal に引き継ぎ、Cargo workspace 外 |
+
+「ローカル検証済み」= Windows 開発機で `cargo test --workspace`（および該当アプリのフロントエンド `npm run build`）を実行したもの。「未検証」= テストもビルドも未実施。
 
 ### クイックスタート
 

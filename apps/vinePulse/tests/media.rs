@@ -39,6 +39,18 @@ fn opts() -> Opts {
     Opts::default()
 }
 
+/// 用于「手工构造的最小容器样本」（AVI / FLV / TS / ASF 等）：这些字节只满足结构校验，
+/// 不是真能解码的媒体。关闭深度解码，避免测试结果取决于运行机器上有没有装 ffmpeg
+/// （装了 ffmpeg 时 ffmpeg_verify 会去解这些假样本并报 *_DECODE_FAILED）。
+fn opts_no_deep() -> Opts {
+    Opts {
+        deep: false,
+        full: false,
+        max_deep_size: 0,
+        ..Opts::default()
+    }
+}
+
 fn assert_corrupt(r: &Report, code: &str) {
     assert_eq!(r.worst(), Severity::Corrupt, "findings: {:?}", r.findings);
     assert!(codes(r).contains(&code), "findings: {:?}", r.findings);
@@ -362,7 +374,7 @@ fn avi_valid_is_ok() {
     let path = dir.join("ok.avi");
     fs::write(&path, avi_bytes(true)).unwrap();
 
-    let r = verify_file(&path, &opts());
+    let r = verify_file(&path, &opts_no_deep());
     assert_eq!(r.worst(), Severity::Ok, "findings: {:?}", r.findings);
     assert_eq!(r.file_type, "AVI");
 }
@@ -406,7 +418,7 @@ fn flv_valid_is_ok() {
     let path = dir.join("ok.flv");
     fs::write(&path, flv_bytes(0x08)).unwrap();
 
-    let r = verify_file(&path, &opts());
+    let r = verify_file(&path, &opts_no_deep());
     assert_eq!(r.worst(), Severity::Ok, "findings: {:?}", r.findings);
     assert_eq!(r.file_type, "FLV");
 }
@@ -459,7 +471,7 @@ fn ts_valid_is_ok() {
     let path = dir.join("ok.ts");
     fs::write(&path, ts_bytes(4, 0)).unwrap();
 
-    let r = verify_file(&path, &opts());
+    let r = verify_file(&path, &opts_no_deep());
     assert_eq!(r.worst(), Severity::Ok, "findings: {:?}", r.findings);
     assert_eq!(r.file_type, "MPEG-TS");
 }
@@ -764,7 +776,7 @@ fn asf_valid_is_ok() {
         "ok.wmv",
         &asf_file(&ASF_DATA_OBJECT_GUID, 24, 1, [0x01, 0xFF]),
     );
-    let r = verify_file(&path, &opts());
+    let r = verify_file(&path, &opts_no_deep());
     assert_eq!(r.worst(), Severity::Ok, "findings: {:?}", r.findings);
     assert_eq!(r.file_type, "ASF");
 }
@@ -813,7 +825,7 @@ fn asf_missing_data_object_is_warning() {
         "nodata.wma",
         &asf_file(&other, 24, 1, [0x01, 0xFF]),
     );
-    let r = verify_file(&path, &opts());
+    let r = verify_file(&path, &opts_no_deep());
     let cs: Vec<&'static str> = r.findings.iter().map(|f| f.code).collect();
     assert!(cs.contains(&"ASF_NO_DATA"), "findings: {:?}", r.findings);
     assert_ne!(r.worst(), Severity::Corrupt, "findings: {:?}", r.findings);

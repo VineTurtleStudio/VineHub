@@ -59,7 +59,9 @@ manifest.sha256    sha256sum 风格校验清单：<64位hex> <path>，覆盖包�
 powershell -ExecutionPolicy Bypass -File tools\package-desktop.ps1
 ```
 
-脚本依次完成：编译 release sidecar → 复制为 `src-tauri/binaries/{exe}-x86_64-pc-windows-msvc.exe` → 构建四个 Web 面板并拷入插件资源目录 → 生成安装版 manifest → 调用 `tauri build` 产出 NSIS + MSI 安装包。
+脚本依次完成：编译 release sidecar → 复制为 `src-tauri/binaries/{exe}-x86_64-pc-windows-msvc.exe` → 构建四个 Web 面板并拷入插件资源目录 → 生成安装版 manifest → 调用 `tauri build` 产出安装包。
+
+> 注意：`tauri.bundle.conf.json` 的 `bundle.targets` 目前只有 `["nsis"]`，所以实际只产出 NSIS 安装包；仍写着「NSIS + MSI」的打包脚本提示文字是旧描述。需要 MSI 时把 `targets` 改回 `["nsis", "msi"]` 并准备好 WiX 工具链。
 
 - bundle 配置位于 `tauri.bundle.conf.json` overlay，日常 `cargo build` 不校验 externalBin，仅打包时启用。
 - 首次打包时 Tauri 会从 GitHub 下载 NSIS / WiX 工具链并缓存到 `%LOCALAPPDATA%\tauri`；离线环境可手动放置（文件哈希需与 tauri-bundler 内置值一致）。
